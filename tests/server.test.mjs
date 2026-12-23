@@ -234,30 +234,37 @@ test("upstream errors hide raw body and are not automatically retried", async (t
   assert.equal(calls, 1);
 });
 
-test("external matching skips inferred CAS, preserves exact matches and caches lookup provenance", async () => {
+test("external matching ignores inferred CAS and caches provider provenance", async () => {
   const seen = [];
-  const enrich = createEnricher(async (url) => {
-    seen.push(url);
-    if (url.includes("pubchem"))
-      return jsonResponse({
-        PropertyTable: {
-          Properties: [
-            { CID: 23925, MolecularFormula: "Pb", MolecularWeight: "207.2" },
-          ],
-        },
-      });
-    return jsonResponse([
-      {
-        AphiaID: 127160,
-        scientificname: "Danio rerio",
-        valid_name: "Danio rerio",
-        valid_AphiaID: 127160,
-        status: "accepted",
-        kingdom: "Animalia",
-        isFreshwater: 1,
-      },
-    ]);
-  });
+  const enrich = createEnricher(
+    async (url) => {
+      seen.push(url);
+      if (url.includes("/compound/name/7439-92-1/"))
+        return jsonResponse({
+          PropertyTable: {
+            Properties: [
+              { CID: 23925, MolecularFormula: "Pb", MolecularWeight: "207.2" },
+            ],
+          },
+        });
+      if (url.includes("marinespecies"))
+        return jsonResponse([
+          {
+            AphiaID: 127160,
+            scientificname: "Danio rerio",
+            valid_name: "Danio rerio",
+            valid_AphiaID: 127160,
+            status: "accepted",
+            kingdom: "Animalia",
+            isFreshwater: 1,
+          },
+        ]);
+      if (url.includes("api.obis.org"))
+        return jsonResponse({ records: 0, datasets: 0, yearrange: [] });
+      return jsonResponse({}, 404);
+    },
+    { spacingMs: 0 },
+  );
   const input = {
     toxicants: [
       { name: "Lead", cas: "7439-92-1", cas_source: "paper" },
@@ -272,15 +279,25 @@ test("external matching skips inferred CAS, preserves exact matches and caches l
     result.species["danio rerio"].accepted_scientific_name,
     "Danio rerio",
   );
-  assert.equal(result.lookups.filter((x) => x.status === "skipped").length, 1);
+  assert.ok(
+    !seen.some((url) => url.includes("50-00-0")),
+    "model-inferred CAS is never sent to providers",
+  );
+  assert.equal(result.casmap.guess.status, "notfound");
   assert.ok(
     result.lookups[0].source_url.startsWith(
       "https://pubchem.ncbi.nlm.nih.gov/",
     ),
   );
   assert.equal(result.lookups[0].raw.CID, 23925);
+  const callsBeforeCache = seen.length;
   const second = await enrich(input, new AbortController().signal);
-  assert.equal(seen.length, 2);
+  assert.equal(seen.length, callsBeforeCache);
+  assert.equal(
+    seen.filter((url) => url.includes("/compound/name/7439-92-1/")).length,
+    1,
+  );
+  assert.equal(seen.filter((url) => url.includes("marinespecies")).length, 1);
   assert.equal(second.lookups[0].cache_hit, true);
   assert.equal(result.enrich["7439-92-1"].eu_status, "not_integrated");
 });

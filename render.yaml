@@ -18,6 +18,15 @@ services:
         value: render
       - key: OPENAI_API_KEY
         sync: false
+      # 선택 외부 DB 인증값: Render 환경 변수에서만 관리합니다.
+      - key: KECO_API_KEY
+        sync: false
+      - key: KOSHA_API_KEY
+        sync: false
+      - key: KOSIS_API_KEY
+        sync: false
+      - key: LAW_API_OC
+        sync: false
       - key: OPENAI_MODEL
         value: gpt-5.6-sol
       # GitHub Pages와 Render 화면을 함께 쓸 때 두 origin을 쉼표로 구분합니다.

@@ -31,3 +31,7 @@ Render의 관리 프록시를 거쳐서만 접근되는 배포에 `TRUST_PROXY=r
 무료 Render는 비활성 후 절전, 첫 접속 지연, 외부 트래픽 제한이 있습니다. 결제수단을 등록하지 않은 무료 계정은 사용량 초과 시 서비스나 빌드가 중단됩니다. 결제수단이 있으면 대역폭·빌드 초과 요금이 생길 수 있으므로 서버의 Free 선택만으로 모든 비용이 차단된다고 가정하지 않습니다. 이 배포는 유료 서버·DB·디스크와 결제수단 등록을 사용하지 않습니다. 100편 전체 실험 전에 5~10편으로 실제 요청 크기·시간·사용량을 확인하세요.
 
 참조: [Render Web Service](https://render.com/docs/web-services), [환경변수와 비밀값](https://render.com/docs/configure-environment-variables), [Blueprint](https://render.com/docs/blueprint-spec), [무료 제한](https://render.com/docs/free), [프록시와 IP 처리](https://render.com/articles/how-render-handles-ddos-attacks).
+
+## 외부 DB 인증값
+
+Render Environment에 `KECO_API_KEY`, `KOSHA_API_KEY`, `KOSIS_API_KEY`, `LAW_API_OC`를 등록합니다. 기존 OpenAI 키는 그대로 유지합니다. 키를 GitHub·config.js·브라우저에 넣지 않습니다. 변경 후 새 코드로 배포해야 적용됩니다. [외부 연결 안내](external-integrations.md)를 참고하세요. FishBase·SeaLifeBase·FAO 참조자료는 공개 원본에서 생성한 배포 파일이며 별도의 DB나 유료 디스크를 요구하지 않습니다.

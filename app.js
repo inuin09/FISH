@@ -461,9 +461,9 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
   function kecoCard(data) {
     if (!data)
       return `<p class="note2">실시간 화학물질 정보 조회 전입니다.</p>`;
-    if (data.status !== "ok")
+    if (!["ok", "ambiguous"].includes(data.status))
       return `<p class="note2">${esc(data.reason || data.status)}</p>`;
-    return `<h4>한국환경공단 실시간 조회</h4>${(data.records || []).map((record) => `<p>${esc(record.name_kor || record.name_eng)}</p><div class="scroll"><table><thead><tr><th>분류</th><th>고유번호</th><th>농도·조건</th><th>예외</th><th>근거 고시</th></tr></thead><tbody>${(record.classifications || []).map((c) => `<tr><td>${esc(c.classification)}</td><td>${esc(c.number)}</td><td>${esc(c.concentration)}</td><td>${esc(c.exceptions)}</td><td>${esc(c.notice)} ${esc(c.notice_date)}</td></tr>`).join("") || `<tr><td colspan="5">응답에 분류 상세가 없습니다.</td></tr>`}</tbody></table></div>`).join("")}<p class="src">${esc(data.source_url || "한국환경공단")} · 조회일 ${esc(data.fetched || "")}</p>`;
+    return `<h4>한국환경공단 실시간 조회</h4><p class="note2">${esc(data.reason || "")}</p>${(data.records || []).map((record) => `<p>${esc(record.name_kor || record.name_eng)}</p><div class="scroll"><table><thead><tr><th>분류</th><th>고유번호</th><th>농도·조건</th><th>예외</th><th>근거 고시</th></tr></thead><tbody>${(record.classifications || []).map((c) => `<tr><td>${esc(c.classification)}</td><td>${esc(c.number)}</td><td>${esc(c.concentration)}</td><td>${esc(c.exceptions)}</td><td>${esc(c.notice)} ${esc(c.notice_date)}</td></tr>`).join("") || `<tr><td colspan="5">응답에 분류 상세가 없습니다.</td></tr>`}</tbody></table></div>`).join("")}<p class="src">${esc(data.source_url || "한국환경공단")} · 조회일 ${esc(data.fetched || "")}</p>`;
   }
   function koshaCard(cas, ci) {
     const k = cas ? S.kosha[cas] : null;
@@ -478,7 +478,9 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
       (a || []).length
         ? `<ul class="ul">${a.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>`
         : "자료 없음";
-    const eco = (k.eco || []).filter((e) => e.lev > 1 || e.text);
+    const eco = (k.eco || []).filter(
+      (e) => Number(e.lev ?? e.level) > 1 || e.text,
+    );
     return `<div class="msdshead"><span class="casbig">CAS ${esc(cas)}</span><span class="tag ok">KOSHA MSDS 연동</span>${ci && ci.m && ci.m.status === "confirmed" ? `<span class="tag">CAS 확인 완료</span>` : ""}</div>
   ${kv([
     ["국문명", t(k.name_kor)],
@@ -498,7 +500,7 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     ["신호어", t(k.signal)],
     ["유해·위험문구", list(k.h_statements)],
   ])}
-  <h4>12항 환경에 미치는 영향 (생태독성)</h4>${eco.length ? `<div class="scroll"><table class="stack"><thead><tr><th>항목</th><th>내용</th></tr></thead><tbody>${eco.map((e) => `<tr class="${e.lev === 1 ? "grp" : ""}"><td>${esc(e.name)}</td><td>${esc(e.text || (e.lev === 1 ? "" : "자료 없음"))}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">자료 없음</p>`}
+  <h4>12항 환경에 미치는 영향 (생태독성)</h4>${eco.length ? `<div class="scroll"><table class="stack"><thead><tr><th>항목</th><th>내용</th></tr></thead><tbody>${eco.map((e) => `<tr class="${Number(e.lev ?? e.level) === 1 ? "grp" : ""}"><td>${esc(e.name)}</td><td>${esc(e.text || (Number(e.lev ?? e.level) === 1 ? "" : "자료 없음"))}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">자료 없음</p>`}
   <p class="src">${esc(k.source)} · 조회일 ${esc(k.fetched)}</p>`;
   }
 
@@ -2361,18 +2363,19 @@ ${doc.text}`;
       x.supplier && !/^(NR|NA)$/.test(x.supplier)
         ? `논문에 적힌 구입처: <b>${esc(x.supplier)}</b>${x.product_no && !/^(NR|NA)$/.test(x.product_no) ? " · 제품번호 " + esc(x.product_no) : ""}`
         : "논문에 구입처가 적혀 있지 않습니다.";
-    const v = e && e.vendors;
-    const body = !cas
-      ? `<p class="note">CAS가 확정되면 PubChem 판매처를 조회합니다.</p>`
-      : !e
-        ? `<p class="note">아직 받지 않았습니다. 현재 연결된 외부 DB 조회는 위의 ‘외부 DB 조회’ 버튼으로 실행할 수 있습니다.</p>`
-        : e.status !== "ok"
-          ? `<p class="note">PubChem에 화합물로 등록되어 있지 않아 판매처 정보가 없습니다. 고분자·나노물질은 CAS 하나로 제품이 정해지지 않으므로 논문의 구입처·입자 크기를 기준으로 보세요.</p>`
-          : !v
-            ? `<p class="note">판매처 정보를 아직 받지 않았습니다. 이 버전에는 판매처 API가 연결되어 있지 않습니다.</p>`
-            : `<div class="scroll"><table class="stack"><thead><tr><th>판매처</th><th>PubChem 등록 제품</th><th>제조사 목록 (12.09 개선사항 2)</th><th>링크</th></tr></thead><tbody>${v.list.map((r) => `<tr><td>${esc(r.name)}</td><td class="num">${esc(r.n)}</td><td>${r.mylist ? `<span class="tag ok">${esc(r.mylist)}</span>` : "–"}</td><td>${r.url ? `<a href="${esc(r.url)}">제품 보기</a>` : "–"}</td></tr>`).join("")}</tbody></table></div><p class="src wrap">PubChem 판매처 ${esc(v.sellers)}곳 · 제품 ${esc(v.total)}건 중 사용자 목록 업체를 먼저, 12곳까지 표시 · 조회일 ${esc(v.fetched)}. 제조사 사이트는 자동 접속을 막아 직접 연동하지 않습니다(가이드라인 7-1).</p>`;
-    return `<div class="card from-ext" style="margin-top:12px"><h3>판매처·제품 (PubChem) ${SE(v?.fetched)}</h3><p class="note2" style="margin:0 0 8px">${sup}</p>${body}</div>`;
+    const vendors = Array.isArray(e?.vendors)
+      ? e.vendors
+      : e?.vendors?.list || [];
+    const body = vendors.length
+      ? `<div class="scroll"><table><thead><tr><th>판매처</th><th>등록 제품</th><th>출처</th></tr></thead><tbody>${vendors.map((v) => `<tr><td>${esc(v.name)}</td><td>${esc(v.product_id || v.n || "")}</td><td>${v.url ? `<a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">제품 참조</a>` : "–"}</td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="note2">${esc(e?.vendors_note || (!cas ? "CAS를 확인한 뒤 조회합니다." : e?.vendors_status || "아직 조회하지 않았습니다."))}</p>`;
+    return `<div class="card from-ext"><h3>판매처·제품 (PubChem) ${SE(e?.fetched)}</h3><p>${sup}</p>${body}<p class="note2">PubChem 기탁 판매처 정보입니다. 현재 재고·가격·순도 또는 논문의 실제 사용 제품 일치 여부를 확인한 것은 아닙니다.</p></div>`;
   }
+  function ghsCard(data) {
+    if (!data) return "";
+    return `<div class="card from-ext"><h3>출처별 GHS 유해성 정보 ${SE(data.fetched)}</h3><p class="note2">${esc(data.note || "PubChem이 제공하는 출처별 주석입니다. EU의 금지·허가·제한 여부를 판정하는 정보와 구분합니다.")}</p>${(data.annotations || []).map((a) => `<details><summary>${esc(a.name)} · ${esc(a.source)}</summary><p class="wrap">${esc(a.text)}</p>${a.source_url ? `<a href="${esc(a.source_url)}">원출처</a>` : ""}${a.license_url ? ` · <a href="${esc(a.license_url)}">이용조건</a>` : ""}</details>`).join("") || `<p>${esc(data.reason || data.status)}</p>`}</div>`;
+  }
+
   /* 미세플라스틱 정보 카드 (02번 탭, 12.20) */
   function mpCard(x) {
     if (!isMP(x)) return "";
@@ -2482,7 +2485,7 @@ ${doc.text}`;
     <div class="card from-ext" style="margin-top:12px"><h3>국내 규제정보 ${SE(e?.keco?.fetched)}</h3>${kecoCard(e?.keco)}<details><summary>기존 국내 목록 기준 (${esc(S.krDate)})</summary>${krh}</details></div>
     <div class="card from-ext" style="margin-top:12px"><h3>유럽 규제정보 ${SE(e?.fetched)}</h3>${eu}</div>
     <div class="card msds from-ext" style="margin-top:12px"><h3>국내 물질안전보건자료 (KOSHA MSDS) ${SE(S.kosha[cas]?.fetched)}</h3>${koshaCard(cas, ci)}</div>
-    ${vendorCard(x, cas, e)}
+    ${ghsCard(e?.ghs)}${vendorCard(x, cas, e)}
     ${ev.length ? `<details style="margin-top:10px"><summary>근거 ${ev.length}건</summary>${ev.map(evRow).join("")}</details>` : ""}</div>`;
         })
         .join("") || `<p class="note">추출된 물질이 없습니다.</p>`)
@@ -2502,7 +2505,7 @@ ${doc.text}`;
       ph = s && s.photo;
     if (!ph || !figUrl(ph))
       return `<figure class="photo"><div class="empty" style="padding:14px;font-size:13px">${s ? "재사용 가능한 사진을 찾지 못했습니다." : "생물종 보완 후 사진이 표시됩니다."}</div></figure>`;
-    return `<figure class="photo"><img src="${esc(figUrl(ph))}" alt="${esc(name)} 사진" loading="lazy"><figcaption>사진: ${esc(ph.author || "저작자 미상")} · ${esc(ph.license)} · <a href="${esc(ph.page)}">${esc(ph.source)}</a>${ph.note ? `<br>${esc(ph.note)}` : ""}<br>논문의 시험 개체 사진이 아닌, 같은 종의 공개 사진입니다.</figcaption></figure>`;
+    return `<figure class="photo"><img src="${esc(figUrl(ph))}" alt="${esc(name)} 사진" loading="lazy"><figcaption>사진: ${esc(ph.author || "저작자 미상")} · ${ph.license_url ? `<a href="${esc(ph.license_url)}">${esc(ph.license)}</a>` : esc(ph.license)} · <a href="${esc(ph.page)}">${esc(ph.source)}</a>${ph.note ? `<br>${esc(ph.note)}` : ""}<br>논문의 시험 개체 사진이 아닌, 같은 종의 공개 사진입니다.</figcaption></figure>`;
   }
   function prodTable(f) {
     if (!f || !f.asfis_code)
@@ -2515,9 +2518,22 @@ ${doc.text}`;
       x ? x.series.map((s) => `${s.year} ${nf(s.t)}`).join(" · ") : "";
     return `<div class="scroll"><table class="stack mini"><thead><tr><th>구분</th><th>연도</th><th>세계 (톤)</th><th>한국 (톤)</th><th>상위 국가</th></tr></thead><tbody>${row("어획 Capture", f.capture)}${row("양식 Aquaculture", f.aquaculture)}</tbody></table></div>
   <details><summary class="src">최근 10년 세계 합계</summary><p class="src wrap">어획: ${ser(f.capture) || "없음"}<br>양식: ${ser(f.aquaculture) || "없음"}</p></details>
-  <p class="src wrap">FAO ASFIS ${esc(f.asfis_code)} (${esc(f.asfis_name)}${f.asfis_en ? ", " + esc(f.asfis_en) : ""}) · 학명 매칭: ${esc(f.match)} · ${esc(f.source)} · 단위 ${esc(f.production_unit)}</p>`;
+  <p class="src wrap">FAO ASFIS ${esc(f.asfis_code)} (${esc(f.asfis_name)}${f.asfis_en ? ", " + esc(f.asfis_en) : ""}) · 학명 매칭: ${esc(f.match)} · ${esc(f.source)} · 단위 ${esc(f.production_unit)}</p>${f.note ? `<p class="note2">${esc(f.note)}</p>` : ""}<p class="src">공식 원본 스냅샷 ${esc(f.production_version || "")} · ${esc(f.license || "")} ${f.url ? `· <a href="${esc(f.url)}">원자료</a>` : ""}</p>`;
   }
   function kosisTable(k) {
+    if (k?.observations?.length)
+      return `<div class="scroll"><table><thead><tr><th>통계표·항목</th><th>분류</th><th>시점</th><th>원자료 값</th><th>단위</th></tr></thead><tbody>${k.observations
+        .map(
+          (r) =>
+            `<tr><td>${esc(r.TBL_NM)} · ${esc(r.ITM_NM)}</td><td>${esc(
+              Array.from({ length: 8 }, (_, i) => r[`C${i + 1}_NM`])
+                .filter(Boolean)
+                .join(" / "),
+            )}</td><td>${esc(r.PRD_DE)}</td><td>${esc(r.DT)}</td><td>${esc(r.UNIT_NM)}</td></tr>`,
+        )
+        .join("")}</tbody></table></div><p class="note2">${esc(k.note)}</p>`;
+    if (k?.catalogue?.tables?.length && !k.rows)
+      return `<p class="note2">${esc(k.reason || k.note)}</p><ul>${k.catalogue.tables.map((t) => `<li><a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">${esc(t.title)}</a></li>`).join("")}</ul><p class="src">어업생산동향조사 원본 통계표 연결 · 종별 수치 자동 대응은 미확정</p>`;
     if (!k || !k.rows)
       return `<p class="note2">${esc(k?.note || k?.reason || "KOSIS 정보 없음")}</p>`;
     const yrs = [
@@ -2541,7 +2557,7 @@ ${doc.text}`;
   <h4>학명 확인</h4>${kv([
     ["논문 원본 학명", sci(s.scientific_name_reported)],
     [
-      "표준학명 (WoRMS)",
+      s.worms?.aphia_id ? "표준학명 (WoRMS)" : "표준학명 (GBIF)",
       sci(s.accepted_scientific_name) +
         (w.authority ? " " + esc(w.authority) : "") +
         (diff
@@ -2607,10 +2623,21 @@ ${doc.text}`;
           ["IUCN", nf(fb.iucn_status)],
           [
             "최대 체장",
-            fb.max_length_cm != null ? nf(fb.max_length_cm) + " cm" : "–",
+            fb.max_length_cm != null
+              ? nf(fb.max_length_cm) + " cm " + esc(fb.max_length_type || "")
+              : "–",
           ],
         ])
-      : `<p class="note2">FishBase·SeaLifeBase API가 연결되어 있지 않거나 가져온 자료가 없습니다.</p>`
+      : `<p class="note2">정확한 학명에 대응하는 참조 자료가 없습니다. 외부 DB 조회 기록에서 미일치·오류 여부를 확인하세요.</p>`
+  }
+  ${
+    fb.source_type
+      ? `<p class="src">공식 원본 스냅샷 ${esc(fb.version)} · ${esc(fb.license)} · <a href="${esc(fb.url)}">종 원자료</a></p><details><summary class="src">원본 참조 번호</summary><p class="src">${esc(
+          Object.entries(fb.source_references || {})
+            .map(([key, value]) => key + ": " + value)
+            .join(" · "),
+        )}</p></details>`
+      : ""
   }
   <h4>분포 기록</h4>${kv([
     [
@@ -2997,7 +3024,9 @@ ${doc.text}`;
       fb.spec_code,
       (fb.habitat_type || w.habitat || []).join("; "),
       fb.climate_zone,
-      fb.temp_min != null ? fb.temp_min + "~" + fb.temp_max : "",
+      fb.temp_min != null || fb.temp_max != null
+        ? (fb.temp_min ?? "미보고") + "~" + (fb.temp_max ?? "미보고")
+        : "",
       fb.depth_range ? fb.depth_range.join("~") : "",
       fb.trophic_level,
       fb.iucn_status,
@@ -3419,7 +3448,13 @@ ${doc.text}`;
           e = S.enrich[ci.cas] || {},
           kr = krOf(ci.cas);
         const tc = toxCat(x),
-          vd = e.vendors;
+          vd = Array.isArray(e.vendors)
+            ? {
+                list: e.vendors,
+                sellers: e.vendors_total_count,
+                fetched: e.fetched,
+              }
+            : e.vendors;
         T.Toxicant.push([
           p.id,
           x.id,
@@ -3490,7 +3525,17 @@ ${doc.text}`;
           e.eu_flags || e.eu_clp ? "가져온 ECHA 정보" : "미연동",
           ...koshaCols(ci.cas),
           vd
-            ? vd.list.map((v) => v.name + " (" + v.n + ")").join("; ") +
+            ? vd.list
+                .map(
+                  (v) =>
+                    v.name +
+                    (v.product_id
+                      ? " (" + v.product_id + ")"
+                      : v.n != null
+                        ? " (" + v.n + ")"
+                        : ""),
+                )
+                .join("; ") +
               " · 전체 " +
               vd.sellers +
               "곳"
@@ -3895,6 +3940,16 @@ ${doc.text}`;
         ]);
       }
     }
+    // 논문 표마다 열 수가 달라도 Excel 헤더와 셀 위치가 일치하도록 맞춥니다.
+    const tableWidth = Math.max(...T.Tables.map((row) => row.length));
+    T.Tables[0] = [
+      ...T.Tables[0].slice(0, 5),
+      ...Array.from({ length: tableWidth - 5 }, (_, i) => "c" + (i + 1)),
+    ];
+    T.Tables = T.Tables.map((row) => [
+      ...row,
+      ...Array(tableWidth - row.length).fill(""),
+    ]);
     return T;
   }
   async function exportXlsx() {
@@ -3909,7 +3964,14 @@ ${doc.text}`;
       const ws = wb.addWorksheet(name);
       const sciCol = rows[0].indexOf("scientific_name");
       rows.forEach((r, i) => {
-        const row = ws.addRow(r.map((v) => v ?? ""));
+        const row = ws.addRow(
+          r.map((v) =>
+            typeof v === "string" && v.length > 32767
+              ? v.slice(0, 32670) +
+                " [Excel 셀 길이 제한으로 생략; 전체 내용은 JSON 참조]"
+              : (v ?? ""),
+          ),
+        );
         if (i && sciCol >= 0 && r[sciCol])
           row.getCell(sciCol + 1).font = { italic: true };
       });

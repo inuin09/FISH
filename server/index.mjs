@@ -7,6 +7,8 @@ import { isIP } from "node:net";
 import { ApiError } from "./errors.mjs";
 import { sampleOpenAI, MAX_IMAGES, MAX_PROMPT_CHARS } from "./openai.mjs";
 import { createEnricher } from "./enrichment.mjs";
+import { referenceLookup } from "./providers-reference.mjs";
+import { domesticConfiguration } from "./providers-domestic.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const BODY_LIMIT = 26 * 1024 * 1024;
@@ -197,7 +199,7 @@ export function createDashboardServer({
   now = Date.now,
 } = {}) {
   const config = loadConfig(env);
-  const enrich = createEnricher(fetchImpl, { env });
+  const enrich = createEnricher(fetchImpl, { env, referenceLookup });
   let active = 0;
   let requests = [];
   const perIpRequests = new Map();
@@ -294,9 +296,14 @@ export function createDashboardServer({
           maxPromptChars: MAX_PROMPT_CHARS,
           maxOutputTokens: config.maxOutputTokens,
           integrations: [
-            "PubChem properties (paper CAS)",
+            "PubChem identity, properties, GHS and product references",
             "WoRMS exact name",
+            "GBIF and OBIS occurrences",
+            "FishBase/SeaLifeBase and FAO official-source snapshots",
             "KR regulation snapshot (frontend)",
+            ...domesticConfiguration(env).map(
+              (entry) => `${entry.provider}: ${entry.status}`,
+            ),
           ],
         });
       }

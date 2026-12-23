@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-23T16:57:56.393586+00:00",
+  "fishbase_version": "26.06",
+  "fao_version": "2026.1.0",
+  "asfis_version": "2026.1",
+  "record_counts": {
+    "fb": 36762,
+    "slb": 102288,
+    "asfis": 12671,
+    "unique_names": 139930
+  },
+  "production": {
+    "capture": {
+      "latest_year": 2024,
+      "retained_from_year": 2015,
+      "excluded_other_unit_rows": {
+        "Q_no_1": 2586
+      },
+      "species_codes": 3757,
+      "duplicate_observations": 0
+    },
+    "aquaculture": {
+      "latest_year": 2024,
+      "retained_from_year": 2015,
+      "excluded_other_unit_rows": {},
+      "species_codes": 704,
+      "duplicate_observations": 0
+    }
+  },
+  "sources": [
+    {
+      "url": "https://data.source.coop/cboettig/fishbase/fb/v26.06/parquet/species.parquet",
+      "file": "fb_species.parquet",
+      "sha256": "87c99bc57f368c6102ea4042e7e6c8019c7405d5a352ead840f06244609ab101",
+      "bytes": 3469911
+    },
+    {
+      "url": "https://data.source.coop/cboettig/fishbase/fb/v26.06/parquet/stocks.parquet",
+      "file": "fb_stocks.parquet",
+      "sha256": "8168fc0556265033ce19ca4bb62c3559250b4d5c63932bc74137ec67a100e6cc",
+      "bytes": 2452139
+    },
+    {
+      "url": "https://data.source.coop/cboettig/fishbase/fb/v26.06/parquet/ecology.parquet",
+      "file": "fb_ecology.parquet",
+      "sha256": "a0cc4b3b22e0e55c57b6d63447177ba3cd65e84d71e5c768ac7e3c87d6095cf9",
+      "bytes": 923379
+    },
+    {
+      "url": "https://data.source.coop/cboettig/fishbase/slb/v26.06/parquet/species.parquet",
+      "file": "slb_species.parquet",
+      "sha256": "ed34c481f06e7b81af0fdca8f38309b13184b83afc87ed357710f5ff3e369df6",
+      "bytes": 3890724
+    },
+    {
+      "url": "https://data.source.coop/cboettig/fishbase/slb/v26.06/parquet/stocks.parquet",
+      "file": "slb_stocks.parquet",
+      "sha256": "24415aaa67e8e224b29717ae0cf12758a327f5cbd272a585c11d7389fead3d3f",
+      "bytes": 1764064
+    },
+    {
+      "url": "https://data.source.coop/cboettig/fishbase/slb/v26.06/parquet/ecology.parquet",
+      "file": "slb_ecology.parquet",
+      "sha256": "f806ce6abe3858159cc966d3fc97ff7bb8a9a21bf9def7b55f89f1f1f6a52ed5",
+      "bytes": 1700151
+    },
+    {
+      "url": "https://www.fao.org/fishery/static/Data/Capture_2026.1.0.zip",
+      "file": "Capture_2026.1.0.zip",
+      "sha256": "f2f87586fedbd571d717bcd790b97bd36064cebda4eabac4a00fdd6d3b96f6e4",
+      "bytes": 5762079
+    },
+    {
+      "url": "https://www.fao.org/fishery/static/Data/Aquaculture_2026.1.0.zip",
+      "file": "Aquaculture_2026.1.0.zip",
+      "sha256": "143cc510e6132a87aabf6f387833b9e2808e0377efb58207972483b486276271",
+      "bytes": 2660027
+    },
+    {
+      "url": "https://www.fao.org/fishery/static/ASFIS/ASFIS_sp.zip",
+      "file": "ASFIS_current.zip",
+      "sha256": "41ffe32651ca4c88c203212617e3741ea76286a70b371fa34711637edee45e89",
+      "bytes": 2007548
+    }
+  ],
+  "licenses": {
+    "FishBase": {
+      "name": "CC BY-NC 4.0",
+      "url": "https://www.fishbase.se/"
+    },
+    "SeaLifeBase": {
+      "name": "CC BY-NC 4.0",
+      "url": "https://www.sealifebase.org/index.htm"
+    },
+    "FAO": {
+      "name": "CC BY 4.0 + FAO statistical database terms",
+      "url": "https://www.fao.org/contact-us/terms/db-terms-of-use/en/"
+    }
+  },
+  "modifications": "Selected structured fields, exact species names, species-in-general stocks only, last 10 reported years aggregated without overlapping species codes; no photographs, source descriptions or paper contents.",
+  "shards": {
+    "0": {
+      "file": "references-0.json.gz",
+      "bytes": 627195,
+      "uncompressed_bytes": 5519543,
+      "records": 8739,
+      "sha256": "a8a7db6df5b3a7533078da5e75f2959e35544218cb2f16dce6e537fd9b16772d"
+    },
+    "1": {
+      "file": "references-1.json.gz",
+      "bytes": 629730,
+      "uncompressed_bytes": 5560092,
+      "records": 8793,
+      "sha256": "0335b2d397f1983479587a9af4eb1e570bba2d5243a595fa5cabcaa6b9ee2e84"
+    },
+    "2": {
+      "file": "references-2.json.gz",
+      "bytes": 617954,
+      "uncompressed_bytes": 5431611,
+      "records": 8611,
+      "sha256": "e8f899dcf22b6fbab1f7cbe8c8b211627495fc78ce3661ebbeb3d62cbf62bf14"
+    },
+    "3": {
+      "file": "references-3.json.gz",
+      "bytes": 624980,
+      "uncompressed_bytes": 5527657,
+      "records": 8729,
+      "sha256": "4ee712dc64b0251c15fcce09dddef5409a785c15f4705efacbaa7f0676adb559"
+    },
+    "4": {
+      "file": "references-4.json.gz",
+      "bytes": 618308,
+      "uncompressed_bytes": 5395082,
+      "records": 8674,
+      "sha256": "459bb4f82da79035a0c6385637dffab18316d32e2cd1c4edb532d4ce477df18d"
+    },
+    "5": {
+      "file": "references-5.json.gz",
+      "bytes": 627177,
+      "uncompressed_bytes": 5546363,
+      "records": 8866,
+      "sha256": "ca2c9f5643fcfe06c506f061b125080b16d080399c43de3fd553db0b9a10b417"
+    },
+    "6": {
+      "file": "references-6.json.gz",
+      "bytes": 626068,
+      "uncompressed_bytes": 5522111,
+      "records": 8759,
+      "sha256": "cb96a67a098997cb00611b824471fbbf089eb507ee4677a5f637b85828dd7281"
+    },
+    "7": {
+      "file": "references-7.json.gz",
+      "bytes": 636156,
+      "uncompressed_bytes": 5593468,
+      "records": 8864,
+      "sha256": "f4b16bdb37b9f557e647622439196e5504a691315aa3535b2cb48b820957e32e"
+    },
+    "8": {
+      "file": "references-8.json.gz",
+      "bytes": 637796,
+      "uncompressed_bytes": 5597329,
+      "records": 8867,
+      "sha256": "3b961ccf1549e1b06edb15ab61c0e6fe0f27d07be23d5255122c0bc82bade5a0"
+    },
+    "9": {
+      "file": "references-9.json.gz",
+      "bytes": 637040,
+      "uncompressed_bytes": 5589958,
+      "records": 8888,
+      "sha256": "04a43ed20238ec5ec4a30759c93ebc60acccd4acd6c70583e123e6437b5314d9"
+    },
+    "a": {
+      "file": "references-a.json.gz",
+      "bytes": 619110,
+      "uncompressed_bytes": 5452799,
+      "records": 8596,
+      "sha256": "2b00caedb06f0dd264a2627bb109225e1810584ce3d7fdda8600cdc5aea5398d"
+    },
+    "b": {
+      "file": "references-b.json.gz",
+      "bytes": 635025,
+      "uncompressed_bytes": 5592880,
+      "records": 8894,
+      "sha256": "7d886b89ad98e9c966bf53c2c6f0c1eb44b10dc19711fc7833646133b364ab2e"
+    },
+    "c": {
+      "file": "references-c.json.gz",
+      "bytes": 621780,
+      "uncompressed_bytes": 5473752,
+      "records": 8643,
+      "sha256": "1a184b24b6272ceddd5b7448ea19396cf4d78d5cf3de7dc65e0bc27cb764a5d0"
+    },
+    "d": {
+      "file": "references-d.json.gz",
+      "bytes": 619832,
+      "uncompressed_bytes": 5482103,
+      "records": 8694,
+      "sha256": "60b491bb0ccca6e92c6141b91da1b12bd6489bb767fdbc3304ad36d36bdca999"
+    },
+    "e": {
+      "file": "references-e.json.gz",
+      "bytes": 619886,
+      "uncompressed_bytes": 5429789,
+      "records": 8624,
+      "sha256": "ce999bff7aa1b36ed8330ce3ec06cef137ab31b4b4617616ee7140d463a971a1"
+    },
+    "f": {
+      "file": "references-f.json.gz",
+      "bytes": 623463,
+      "uncompressed_bytes": 5467608,
+      "records": 8689,
+      "sha256": "5cec3e93c7bf2f187b24f4bf27b1188ef8595c8cc74d7f5b29228fe29dd6b325"
+    }
+  }
+}
