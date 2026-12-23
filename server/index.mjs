@@ -15,6 +15,8 @@ const PUBLIC_FILES = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/statistics.js", ["statistics.js", "text/javascript; charset=utf-8"]],
+  ["/figures.js", ["figures.js", "text/javascript; charset=utf-8"]],
   ["/client.js", ["client.js", "text/javascript; charset=utf-8"]],
   ["/config.js", ["config.js", "text/javascript; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
@@ -195,7 +197,7 @@ export function createDashboardServer({
   now = Date.now,
 } = {}) {
   const config = loadConfig(env);
-  const enrich = createEnricher(fetchImpl);
+  const enrich = createEnricher(fetchImpl, { env });
   let active = 0;
   let requests = [];
   const perIpRequests = new Map();

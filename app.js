@@ -378,7 +378,7 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     };
   }
 
-  /* ---------- CAS 확인 (casmap: 모델이 casfind.py로 찾아 넣은 결과) ---------- */
+  /* ---------- 논문 CAS와 서버에서 조회한 CAS를 분리해 표시 ---------- */
   const validCas = (c) => {
     c = String(c || "").trim();
     if (!/^\d{2,7}-\d{2}-\d$/.test(c)) return false;
@@ -457,12 +457,19 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     );
   }
 
-  /* ---------- KOSHA MSDS (kosha.py → kosha/{CAS}) ---------- */
+  /* ---------- 서버에서 조회한 KOSHA MSDS ---------- */
+  function kecoCard(data) {
+    if (!data)
+      return `<p class="note2">실시간 화학물질 정보 조회 전입니다.</p>`;
+    if (data.status !== "ok")
+      return `<p class="note2">${esc(data.reason || data.status)}</p>`;
+    return `<h4>한국환경공단 실시간 조회</h4>${(data.records || []).map((record) => `<p>${esc(record.name_kor || record.name_eng)}</p><div class="scroll"><table><thead><tr><th>분류</th><th>고유번호</th><th>농도·조건</th><th>예외</th><th>근거 고시</th></tr></thead><tbody>${(record.classifications || []).map((c) => `<tr><td>${esc(c.classification)}</td><td>${esc(c.number)}</td><td>${esc(c.concentration)}</td><td>${esc(c.exceptions)}</td><td>${esc(c.notice)} ${esc(c.notice_date)}</td></tr>`).join("") || `<tr><td colspan="5">응답에 분류 상세가 없습니다.</td></tr>`}</tbody></table></div>`).join("")}<p class="src">${esc(data.source_url || "한국환경공단")} · 조회일 ${esc(data.fetched || "")}</p>`;
+  }
   function koshaCard(cas, ci) {
     const k = cas ? S.kosha[cas] : null;
     if (!cas) return `<p class="note">CAS가 확정되면 표시됩니다.</p>`;
     if (!k)
-      return `<p class="note">현재 KOSHA API는 연결되어 있지 않습니다. 현재 연결된 외부 DB 조회는 위의 ‘외부 DB 조회’ 버튼으로 실행할 수 있습니다.</p>`;
+      return `<p class="note">KOSHA 조회 결과가 없습니다. 위의 ‘외부 DB 조회’ 버튼으로 연결 상태와 조회 결과를 확인할 수 있습니다.</p>`;
     if (k.status === "notfound")
       return `<p class="note">KOSHA MSDS에 CAS ${esc(cas)}가 등록되어 있지 않습니다 (조회일 ${esc(k.fetched)}).</p>`;
     if (k.status !== "ok")
@@ -715,9 +722,8 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
   async function pageImage(pdf, n) {
     return toBlob(await renderPage(pdf, n, 1500));
   }
-  function cropCanvas(c, box) {
-    const pad = 0.012,
-      cl = (v) => Math.max(0, Math.min(1, +v));
+  function cropCanvas(c, box, pad = 0) {
+    const cl = (v) => Math.max(0, Math.min(1, +v));
     let [x0, y0, x1, y1] = box.map(cl);
     if (x1 < x0) [x0, x1] = [x1, x0];
     if (y1 < y0) [y0, y1] = [y1, y0];
@@ -738,18 +744,14 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
   }
 
   /* ---------- Figure 선별·잘라 저장, Table 다시 그리기 ---------- */
-  function promptFig(page, figs, boxOnly) {
-    return `The attached image is page ${page} of an aquatic toxicology research article.
-Figures to look for: ${JSON.stringify(figs.map((f) => ({ label: f.label, caption: f.caption })))}
-${
-  boxOnly
-    ? "These figures were already selected. Only locate them."
-    : `Selection criteria written by the research team (Korean):
-${figRule()}
-For each figure decide keep (true if it meets the criteria) and give a one-sentence reason in Korean.`
-}
-For each figure whose graphic appears on this page, give box = [left, top, right, bottom] as fractions (0 to 1) of the page width and height. The box must enclose the whole graphic: every panel, axes, axis titles, tick labels, legends and panel letters. Leave out the caption text, body text, page header/footer and printed line numbers. If the graphic is not on this page, set box to null.
-Reply with JSON only: {"figures":[{"label":"Fig. 1","keep":true,"reason":"","box":[0.08,0.12,0.92,0.55]}]}`;
+  function promptFig(page, figs, boxOnly, cropLabels = []) {
+    return `The first attached image is page ${page} of an aquatic toxicology article.
+Figures: ${JSON.stringify(figs.map((f) => ({ label: f.label, caption: f.caption })))}
+${cropLabels.length ? `Additional images are enlarged PDF image regions, in this order: ${JSON.stringify(cropLabels)}. Use these for graph reading; box coordinates always refer to the FIRST page image.` : ""}
+${boxOnly ? "These figures were already selected. Locate them." : `Select figures using these research criteria (Korean): ${figRule()}. Give keep and a brief reason in Korean.`}
+For each graphic on this page, give box=[left,top,right,bottom] in normalized page coordinates. Include ALL panels, axes, labels and legends; exclude caption/body text. Use null if not visible. Never exclude an edge panel to make a tighter crop.
+Return JSON {"figures":[{"label":"Fig. 1","keep":true,"reason":"","box":null}]}.
+${!boxOnly && $("graph").checked ? FishFigures.structurePrompt() : "Do not digitize graph values; graph reading is disabled."}`;
   }
   function promptTable(doc, tb, withImg) {
     const ps = [+tb.page, +tb.page + 1].filter(
@@ -801,10 +803,33 @@ ${ps.map((p) => `=== Page ${p} ===\n${doc.pages[p - 1]}`).join("\n\n")}`;
       for (const [p, fs] of byPage) {
         try {
           const cv = await renderPage(doc.pdf, p, 2400);
-          const out = await sample.json(promptFig(p, fs), {
+          const layout = await FishFigures.analyzePage(doc.pdf, p, pdfjsLib);
+          const regions = new Map(
+            fs.map((f) => [
+              f.label,
+              FishFigures.resolveRegion(layout, { label: f.label }),
+            ]),
+          );
+          // PDF 이미지 객체 경계가 확인되면 확대 이미지를 같은 호출에 첨부합니다.
+          const imageBlobs = [await toBlob(await renderPage(doc.pdf, p, 1500))];
+          const cropLabels = [];
+          for (const f of fs) {
+            const region = regions.get(f.label);
+            if (
+              region.crop_status !== "pdf_image_region" ||
+              imageBlobs.length >= (limits.images.maxCount || 4)
+            )
+              continue;
+            const cut = cropCanvas(cv, region.box);
+            if (cut) {
+              imageBlobs.push(await toBlob(cut, "image/jpeg", 0.94));
+              cropLabels.push(f.label);
+            }
+          }
+          const out = await sample.json(promptFig(p, fs, false, cropLabels), {
             signal,
             modelTier: "default",
-            images: [await toBlob(await renderPage(doc.pdf, p, 1500))],
+            images: imageBlobs,
           });
           for (const f of fs) {
             const a =
@@ -813,45 +838,57 @@ ${ps.map((p) => `=== Page ${p} ===\n${doc.pages[p - 1]}`).join("\n\n")}`;
               label: f.label,
               caption: f.caption || "",
               page: p,
-              keep: !!a.keep,
+              keep: a.keep === true,
               reason: a.reason || "",
+              structure: $("graph").checked
+                ? FishFigures.normalizeStructure(a)
+                : null,
             };
             if (rec.keep) {
-              let box =
-                  Array.isArray(a.box) && a.box.length === 4 ? a.box : null,
-                c = cv,
+              let region = FishFigures.resolveRegion(layout, {
+                label: f.label,
+                modelBox: a.box,
+              });
+              let c = cv,
                 fp = p;
-              if (!box)
+              // 캡션과 그림이 서로 다른 페이지에 있을 때만 이웃 페이지를 조회합니다.
+              if (region.crop_status === "full_page_fallback") {
                 for (const q of [p - 1, p + 1]) {
-                  /* 원고형 논문은 그림과 캡션이 다른 쪽에 있음 */
                   if (q < 1 || q > doc.pages.length) continue;
-                  const o2 = await sample.json(promptFig(q, [f], true), {
-                    signal,
-                    modelTier: "default",
-                    images: [await toBlob(await renderPage(doc.pdf, q, 1500))],
+                  const adjacent = await FishFigures.analyzePage(
+                    doc.pdf,
+                    q,
+                    pdfjsLib,
+                  );
+                  const native = FishFigures.resolveRegion(adjacent, {
+                    label: f.label,
                   });
-                  const b2 = (o2.figures || [])[0]?.box;
-                  if (Array.isArray(b2) && b2.length === 4) {
-                    box = b2;
-                    c = await renderPage(doc.pdf, q, 2400);
-                    fp = q;
-                    break;
-                  }
+                  if (native.crop_status !== "pdf_image_region") continue;
+                  region = native;
+                  c = await renderPage(doc.pdf, q, 2400);
+                  fp = q;
+                  break;
                 }
-              const cut = box && cropCanvas(c, box);
-              if (cut) {
-                const r = await assets.upload(
-                  await toBlob(cut, "image/jpeg", 0.9),
-                );
-                rec.id = r.id;
-                rec.url = r.url;
-                rec.fig_page = fp;
-                rec.w = cut.width;
-                rec.h = cut.height;
-              } else
-                rec.reason +=
-                  (rec.reason ? " · " : "") +
-                  "그림 위치를 찾지 못해 저장하지 못함";
+              }
+              const cut = cropCanvas(c, region.box) || c;
+              const asset = await assets.upload(
+                await toBlob(cut, "image/jpeg", 0.94),
+              );
+              Object.assign(rec, {
+                id: asset.id,
+                url: asset.url,
+                fig_page: fp,
+                w: cut.width,
+                h: cut.height,
+                crop_status: region.crop_status,
+                region_method: region.region_method,
+                crop_box: region.box,
+                crop_reason: region.reason,
+                needs_review: true,
+              });
+              if (region.crop_status === "full_page_fallback") {
+                rec.reason += " · 경계를 확정하지 못해 원본 페이지를 보존함";
+              }
             }
             figimgs.push(rec);
           }
@@ -1001,7 +1038,7 @@ Task: read the whole article and return ONE JSON object with this shape:
 {"publication":{"title":"","authors":[""],"year":"","journal":"","doi":"","study_type":"research|review|short communication|preprint","paper_type":"${PTYPES.join("|")}","paper_type_reason":"(Korean, one sentence)","objective":"(Korean, from abstract)","keywords":[""],"graphical_abstract":{"present":false,"page":null}},
  "toxicants":[{"id":"T1","name":"as written in the paper","abbreviation":"","category":"one main category from the table below","subcategory":"one subcategory of that category","secondary_categories":[{"category":"","subcategory":""}],"category_basis":"(Korean, short reason incl. size or chemical form used)","subtype":"e.g. polymer type, cyanotoxin, metal salt","cas":"","cas_source":"paper|unreported","formula":"","formula_source":"paper|unreported","mw":"","particle_size":"","particle_shape":"","surface_charge":"","purity":"","supplier":"","product_no":"","other_properties":[{"name":"","value":""}],"mp":null}],
  "organisms":[{"id":"O1","group":"Fish|Invertebrate|Mollusk|Crustacean|Other","scientific_name":"","common_name":"","common_name_ko":"","taxonomy":"phylum > class > order > family","taxonomy_source":"paper|unreported","life_stage":"","larvae":"yes|no|NR","body_length":"","body_weight":"","sample_size":"","tissues":[""]}],
- "groups":[{"id":"G1","label":"short Korean label of this experiment","toxicant_ids":["T1"],"organism_id":"O1","route":"e.g. waterborne, dietary","regime":"static/semi-static/flow-through/feeding schedule","medium":"","concentrations":["each level exactly as written incl. control"],"durations":["each exposure or recovery duration as written"],"control":"","combined_exposure":"yes|no","combined_detail":"","recovery_period":"","water_temperature":"","salinity":"","ph":"","dissolved_oxygen":"","other_conditions":[{"name":"","value":""}]}],
+ "groups":[{"id":"G1","label":"short Korean label of this experiment","toxicant_ids":["T1"],"organism_id":"O1","route":"e.g. waterborne, dietary","regime":"static/semi-static/flow-through/feeding schedule","medium":"","concentrations":["each level exactly as written incl. control"],"durations":["each exposure or recovery duration as written"],"control":"","combined_exposure":"yes|no","combined_detail":"","recovery_period":"","water_temperature":"","salinity":"","ph":"","dissolved_oxygen":"","other_conditions":[{"name":"","value":""}],"experiments":[{"id":"E1","label":"","durations":[],"sample_size":"","pooling_note":"","source_page":1,"source_text":""}]}],
  "methods_pages":[1],
  "results_sections":[{"id":"3.1","title":"","kind":"endpoint|integrated|prediction","group_ids":["G1"],"figures":["Fig. 1"],"tables":["Table 1"],"pages":[1]}],
  "review_sections":[{"id":"3","title":"","figures":["Fig. 1"],"tables":["Table 1"],"pages":[1]}],
@@ -1022,7 +1059,7 @@ Notes:
   exposure_unit: how the dose is expressed ("mass concentration", "particle number", "both", "surface area", "mg/kg diet" ...), as reported. mass_concentrations / number_concentrations: every level including the control, as written.
   polymer_source: commercial/pristine, environmentally collected, mechanically fragmented, weathered, secondary, etc. shape_class: sphere/bead, fragment, fibre, film, pellet, foam, irregular, as described.
   evidence: one quote for each key you did not leave "NR" (join several short quotes with " … " when one sentence covers several keys).
-- One group per distinct experiment (toxicant x organism x exposure design). Most papers have one. For a review, give one group per toxicant only as a container with all conditions "NA" (details go to the reviewed-study records later).
+- One group per distinct exposure design. If that design was run as independent experiments/cohorts, preserve each in experiments with its own durations, sample_size, and pooling_note. Do not conflate pilot sample sizes with the main experiments. Organism sample_size must label its scope. When results pool experiments, keep that pooled group and explain the contributions in experiments. For a review, give one group per toxicant only as a container with all conditions "NA" (details go to the reviewed-study records later).
 - cas/formula/mw: only copy values explicitly stated in this paper with source "paper". Otherwise use "NR" and source "unreported". Never use prior knowledge or external sources.
 - taxonomy/common_name/common_name_ko: only from the paper if given, otherwise "NR" with taxonomy_source "unreported". For a review list every organism species named with a toxic result (scientific names as printed).
 - methods_pages: PDF page numbers covering abstract and experimental methods, used as context for later extraction.
@@ -1100,13 +1137,44 @@ Return {"analyses":[{"group_id":"G1","group":"Integrated|Prediction","method":"P
 
 ARTICLE TEXT:
 ${doc.text}`;
+    const rowTemplate = {
+      group_id: "G1",
+      toxicant_id: "T1",
+      organism_id: "O1",
+      tissue: "as written",
+      endpoint_category: CATS.join("|"),
+      endpoint: "as written",
+      endpoint_std: "Full name (Abbreviation)",
+      concentration_value: "",
+      concentration_unit: "",
+      concentration_text: "as written",
+      duration_value: "",
+      duration_unit: "",
+      duration_text: "as written",
+      phase: "exposure|recovery",
+      mean: "",
+      sd: "",
+      se: "",
+      n: "",
+      value_unit: "",
+      response: "Increase|Decrease|No change|Not reported",
+      significance: "as printed",
+      value_source: "text|table|graph_estimate",
+      figure_table: "",
+      source_page: 1,
+      source_line: null,
+      source_text: "",
+      missing_reason: "",
+      ...FishStatistics.rowSchema,
+    };
     return `${head}
-Return {"rows":[{"group_id":"G1","toxicant_id":"T1","organism_id":"O1","tissue":"as written","endpoint_category":"${CATS.join("|")}","endpoint":"as written","endpoint_std":"Full name (Abbreviation)","concentration_value":"","concentration_unit":"","concentration_text":"as written","duration_value":"","duration_unit":"","duration_text":"as written","phase":"exposure|recovery","mean":"","sd":"","se":"","n":"","value_unit":"","response":"Increase|Decrease|No change|Not reported","significance":"e.g. p < 0.05, NS","value_source":"text|table|graph_estimate","figure_table":"","source_page":1,"source_line":null,"source_text":"","missing_reason":"미보고|해당 없음|판독 불가|그래프로만 제시|null"}]}
-- One row per endpoint x tissue x concentration x duration that the subsection reports (control rows too when a value is given). Response is relative to the control.
-- Table values: copy mean, SD/SE and n exactly; value_source "table".
-- ${withImg ? 'The attached images are the PDF pages holding this subsection\'s figures. Read bar or point heights where you can: put them in mean/sd with value_source "graph_estimate". If unreadable, leave mean empty with missing_reason "판독 불가".' : 'If a value appears only in a figure, leave mean/sd empty with missing_reason "그래프로만 제시" and still record response and significance from the text.'}
-- If the text only summarises (e.g. "increased at >=200 ug/kg after 4 weeks"), make rows for the levels the statement covers.
-- Toxicokinetic / toxicodynamic metrics (accumulation rate, organ partitioning ratio, uptake or elimination rate, BCF/BAF, half-life, model R² of dose–accumulation fitting, BMD) are rows with endpoint_category "Toxicokinetics" or "Toxicodynamics", value in mean and its unit in value_unit.
+Return {"rows":[${JSON.stringify(rowTemplate)}]}. Omit unused optional statistic/evidence fields; do not repeat empty placeholders.
+- One row per endpoint x tissue x concentration x duration reported in this subsection. Preserve controls and distinct experiments; do not merge independent cohorts or infer n from a different experiment. Identify pooled samples explicitly in source_text.
+- Copy reported table statistics exactly, keeping mean, median, SD and SE separate. A fold change or percentage is a comparison value, never a sample mean.
+- Toxicokinetic / toxicodynamic metrics use statistic_type "estimate", value and value_unit, unless the source explicitly reports a mean.
+- ${withImg ? ($("figs").checked ? "Inspect figures for statistic definitions and significance. Dedicated figure extraction IS enabled: point-by-point numeric readings go into Graph readings separately. Keep Results focused on reported text/table values and endpoint findings; do not duplicate all plot points." : "Dedicated figure extraction is disabled. Read graph values in these Results rows where legible, using median/quartiles for boxplots and mean only when explicitly defined. Mark value_source graph_estimate and record uncertainty. Leave unreadable values empty.") : 'If a value appears only in a figure, leave its numeric fields empty and record the textual response/significance with missing_reason "그래프로만 제시".'}
+- Compare the Results text, figure symbols/captions and Discussion. If they disagree about the same finding, preserve both source statements in evidence_sources, set evidence_conflict and explain in Korean. Do not choose one silently. A caption significance symbol does not establish an exact p value.
+${FishStatistics.promptInstructions({ withImages: withImg })}
 
 ARTICLE TEXT:
 ${doc.text}`;
@@ -1350,7 +1418,15 @@ ${doc.text}`;
                 studies.push({ ...s, section: `${sec.id} ${sec.title}` }),
               );
               requireArray(out, "rows").forEach((r) =>
-                rows.push({ ...r, section: `${sec.id} ${sec.title}` }),
+                rows.push(
+                  FishStatistics.normalizeRow(
+                    {
+                      ...r,
+                      section: `${sec.id} ${sec.title}`,
+                    },
+                    { graphRequested: withImg },
+                  ),
+                ),
               );
             } else {
               let images;
@@ -1378,17 +1454,30 @@ ${doc.text}`;
               );
               if (sec.kind === "integrated" || sec.kind === "prediction")
                 requireArray(out, "analyses").forEach((a) =>
-                  analyses.push({
-                    ...a,
-                    group:
-                      a.group ||
-                      (sec.kind === "prediction" ? "Prediction" : "Integrated"),
-                    section: `${sec.id} ${sec.title}`,
-                  }),
+                  analyses.push(
+                    {
+                      ...a,
+                      group:
+                        a.group ||
+                        (sec.kind === "prediction"
+                          ? "Prediction"
+                          : "Integrated"),
+                      section: `${sec.id} ${sec.title}`,
+                    },
+                    { graphRequested: withImg },
+                  ),
                 );
               else
                 requireArray(out, "rows").forEach((r) =>
-                  rows.push({ ...r, section: `${sec.id} ${sec.title}` }),
+                  rows.push(
+                    FishStatistics.normalizeRow(
+                      {
+                        ...r,
+                        section: `${sec.id} ${sec.title}`,
+                      },
+                      { graphRequested: withImg },
+                    ),
+                  ),
                 );
             }
             step(st, si, "done");
@@ -1500,7 +1589,9 @@ ${doc.text}`;
       }
       const meta = {
         provider: "openai",
-        prompt_version: "fish-openai-v1",
+        prompt_version: "fish-openai-v2",
+        statistics_version: FishStatistics.VERSION,
+        figure_version: FishFigures.VERSION,
         file_sha256: fingerprint,
         started_at: started,
         context_mode: $("focused").checked ? "focused-pages" : "full-text",
@@ -1636,6 +1727,8 @@ ${doc.text}`;
         ...ft,
         meta: {
           ...d.meta,
+          figure_version: FishFigures.VERSION,
+          figure_graph_reading: $("graph").checked,
           figure_api_calls: [
             ...(d.meta?.figure_api_calls || []),
             ...sample.calls,
@@ -1767,7 +1860,7 @@ ${doc.text}`;
       : `<li class="note">${S.papers.length ? "조건에 맞는 논문 없음" : "아직 저장된 논문이 없습니다."}</li>`;
     fitList();
     $("pending").innerHTML =
-      `<h3>외부 DB 연결 범위</h3>국내 규제: ${esc(S.krDate || "기준일 확인 중")} 파일 대조<br>실시간: PubChem 물질정보 · WoRMS 학명<br>KOSHA·ECHA·판매처·생산량: 현재 미연동<br>목록에 없거나 조회에 실패한 경우 안전·비규제를 뜻하지 않습니다.`;
+      `<h3>외부 DB 연결 범위</h3>국내 규제: ${esc(S.krDate || "기준일 확인 중")} 파일 대조<br>외부 조회: 물질 식별·국내 유해성·생물종·분포 정보<br>연결 상태와 출처는 각 논문의 조회 기록에서 확인<br>목록에 없거나 조회에 실패한 경우 안전·비규제를 뜻하지 않습니다.`;
     renderSheet();
     updateControls();
   }
@@ -2030,7 +2123,7 @@ ${doc.text}`;
         ["키워드", t(pb.keywords)],
       ],
     )}</div>
-  ${revInfo}${d.external_lookups?.length ? `<div class="card"><h3>외부 DB 조회 기록</h3><pre class="lookup-log">${esc(JSON.stringify(d.external_lookups, null, 2))}</pre></div>` : ""}${figCard(d)}${tableCards(d)}
+  ${revInfo}${externalLookupCard(d)}${figCard(d)}${tableCards(d)}
   <div class="cols"><div class="card"><h3>Supplementary</h3>${(d.supplementary || []).map((s) => `<div>${esc(s.label)} ${loc(s.page)} — ${esc(s.mention)} <span class="tag">본문에 언급만 됨</span></div>`).join("") || "<p class='note'>본문에 언급된 보충자료 없음</p>"}
 </div><div class="card"><h3>추출 정보</h3>${kv([
       ["모델", t(m.api_calls?.[0]?.model)],
@@ -2069,6 +2162,20 @@ ${doc.text}`;
       ["추출 구조", isRev(d) ? "리뷰 구조" : "원저 구조"],
     ])}</div></div>`;
   }
+  // 실패·미일치·미설정은 구분해 표시하고 원본 조회 기록은 JSON에 보존합니다.
+  function externalLookupCard(d) {
+    if (!d.external_lookups?.length) return "";
+    const statuses = {
+      ok: "조회 성공",
+      notfound: "일치 자료 없음",
+      ambiguous: "후보가 여러 개",
+      error: "조회 실패",
+      not_configured: "설정 필요",
+      unsupported: "자동 연동 미지원",
+      skipped: "조회 조건 미충족",
+    };
+    return `<div class="card from-ext"><h3>외부 DB 조회 기록</h3><div class="scroll"><table><thead><tr><th>출처</th><th>조회 대상</th><th>상태</th><th>설명</th></tr></thead><tbody>${d.external_lookups.map((r) => `<tr><td>${esc(r.provider || r.source || "")}</td><td>${esc(r.query || r.name || r.cas || "")}</td><td>${esc(statuses[r.status] || r.status)}</td><td>${esc(r.reason || r.message || r.note || r.error || "")}${(r.source_url || r.url) && /^https?:\/\//.test(r.source_url || r.url) ? ` <a href="${esc(r.source_url || r.url)}" target="_blank" rel="noopener noreferrer">출처</a>` : ""}</td></tr>`).join("")}</tbody></table></div><p class="note2">일치 자료가 없거나 조회에 실패했다는 결과는 안전·비규제를 의미하지 않습니다. 논문 원문과 외부 조회 자료는 분리해 보관합니다.</p></div>`;
+  }
   const capOf = (d, f) =>
     f.caption ||
     (
@@ -2081,6 +2188,25 @@ ${doc.text}`;
     f.url && /^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/.test(f.url)
       ? f.url
       : "";
+  function figureStatus(f) {
+    const labels = {
+      pdf_image_region: "PDF 이미지 경계로 저장",
+      model_region_unverified: "모델이 추정한 경계 · 확인 필요",
+      full_page_fallback: "그림 경계 미확정 · 전체 페이지 보존",
+    };
+    return `<p class="src">${esc(labels[f.crop_status] || "이전 버전 캡처 · 경계 확인 필요")} · 사람 검증 전</p>`;
+  }
+  function graphReadings(f) {
+    if (!f.structure) return "";
+    const rows = FishFigures.readingRows(f.structure, {
+      label: f.label,
+      page: f.fig_page || f.page,
+    });
+    const numeric = rows.filter(
+      (r) => r.reading_status === "numerical_estimate",
+    ).length;
+    return `<details class="graph-data"><summary>그래프 판독 · 수치 추정 ${numeric}개 / ${rows.length}개 · 미검증</summary><p class="note2">그림에서 읽은 근삿값입니다. 본문에 보고된 수치와 구분하여 Excel의 Graph readings 시트에 저장합니다.</p>${rows.length ? `<div class="scroll"><table><thead><tr><th>패널</th><th>계열</th><th>X</th><th>통계량·값</th><th>판독 상태·불확실성</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.panel || r.panel_id)}</td><td>${esc(r.series || r.series_label)}</td><td>${esc(r.x)}</td><td>${esc(FishStatistics.formatValue(r))}${r.y_unit ? " " + esc(r.y_unit) : ""}</td><td>${esc(r.reading_status)}${r.uncertainty ? " · " + esc(r.uncertainty) : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note2">수치로 읽을 수 있는 점이 없습니다.</p>`}${(f.structure.warnings || []).map((w) => `<p class="note2">${esc(w)}</p>`).join("")}${f.structure.truncated ? `<p class="note2">판독 점 수가 상한에 도달해 일부 점은 포함하지 않았습니다.</p>` : ""}${f.structure.notes ? `<p class="note2">${esc(Array.isArray(f.structure.notes) ? f.structure.notes.join(" · ") : f.structure.notes)}</p>` : ""}</details>`;
+  }
   function figCard(d) {
     const all = [...(d.figures || [])],
       fi = d.figimgs;
@@ -2089,7 +2215,7 @@ ${doc.text}`;
     const kept = fi.filter((f) => f.keep && figUrl(f)),
       out = fi.filter((f) => !(f.keep && figUrl(f)));
     return `<div class="card from-paper"><h3>Figures · 저장 ${kept.length}개 / 전체 ${fi.length}개 ${SB}</h3>
-  ${kept.length ? `<div class="gal">${kept.map((f) => `<button class="fig" data-fig="${esc(f.label)}"><img src="${esc(figUrl(f))}" alt="${esc(f.label)}" loading="lazy"><span><b>${esc(f.label)}</b> ${loc(f.fig_page || f.page)}</span><small>${esc(capOf(d, f))}</small></button>`).join("")}</div>` : `<p class="note2">기준에 맞아 저장한 그림이 없습니다.</p>`}
+  ${kept.length ? `<div class="gal">${kept.map((f) => `<button class="fig" data-fig="${esc(f.label)}"><img src="${esc(figUrl(f))}" alt="${esc(f.label)}" loading="lazy"><span><b>${esc(f.label)}</b> ${loc(f.fig_page || f.page)}</span><small>${esc(capOf(d, f))}</small>${figureStatus(f)}</button>`).join("")}</div>` : `<p class="note2">기준에 맞아 저장한 그림이 없습니다.</p>`}
   <p class="note2">각 그림은 04번 탭의 해당 소제목 안에도 크게 표시됩니다.</p>
   ${(d.fig_notes || []).map((n) => `<p class="note2">${esc(n)}</p>`).join("")}
   ${out.length ? `<details style="margin-top:10px"><summary>저장하지 않은 그림 ${out.length}개</summary><table><thead><tr><th>그림</th><th>쪽</th><th>캡션</th><th>판정 이유</th></tr></thead><tbody>${out.map((f) => `<tr><td>${esc(f.label)}</td><td class="num">${esc(f.page)}</td><td>${esc(capOf(d, f))}</td><td>${esc(f.reason)}</td></tr>`).join("")}</tbody></table></details>` : ""}</div>`;
@@ -2168,7 +2294,7 @@ ${doc.text}`;
       const fr = (d.figimgs || []).find((x) => x.label === l);
       if (f)
         imgs.push(
-          `<figure><button data-fig="${esc(l)}" aria-label="${esc(l)} 크게 보기"><img src="${esc(figUrl(f))}" alt="${esc(l)}" loading="lazy"></button><figcaption><b>${esc(l)}</b> ${loc(f.fig_page || f.page)} · ${esc(capOf(d, f))}</figcaption></figure>`,
+          `<figure><button data-fig="${esc(l)}" aria-label="${esc(l)} 크게 보기"><img src="${esc(figUrl(f))}" alt="${esc(l)}" loading="lazy"></button><figcaption><b>${esc(l)}</b> ${loc(f.fig_page || f.page)} · ${esc(capOf(d, f))}</figcaption>${figureStatus(f)}${graphReadings(f)}</figure>`,
         );
       else if (tb)
         tbs.push(
@@ -2204,7 +2330,7 @@ ${doc.text}`;
       ) || {};
     const body =
       f && f.keep && figUrl(f)
-        ? `<img src="${esc(figUrl(f))}" alt="${esc(label)}">`
+        ? `<img src="${esc(figUrl(f))}" alt="${esc(label)}">${figureStatus(f)}${graphReadings(f)}`
         : tb
           ? tableHtml(tb)
           : `<p class="note2">${f ? "선별 기준에 맞지 않아 저장하지 않은 그림입니다" + (f.reason ? ": " + esc(f.reason) : ".") : "저장된 그림·표가 없습니다."} 원문 ${esc(meta.page ?? "?")}쪽을 보세요.</p>`;
@@ -2353,7 +2479,7 @@ ${doc.text}`;
           const ev = evFor(d, "toxicant", x.id);
           return `<div class="card"><h3>${esc(x.id)} · ${t(x.name)}</h3><div class="cols"><div class="card from-paper"><h3 style="font-size:15px">논문에서 추출 ${SB}</h3>${paper}</div><div class="card from-ext"><h3 style="font-size:15px">물질 정보 (PubChem) ${SE(e?.fetched)}</h3>${db}</div></div>
     ${mpCard(x)}
-    <div class="card from-ext" style="margin-top:12px"><h3>국내 규제정보 ${SE(S.krDate)}</h3>${krh}</div>
+    <div class="card from-ext" style="margin-top:12px"><h3>국내 규제정보 ${SE(e?.keco?.fetched)}</h3>${kecoCard(e?.keco)}<details><summary>기존 국내 목록 기준 (${esc(S.krDate)})</summary>${krh}</details></div>
     <div class="card from-ext" style="margin-top:12px"><h3>유럽 규제정보 ${SE(e?.fetched)}</h3>${eu}</div>
     <div class="card msds from-ext" style="margin-top:12px"><h3>국내 물질안전보건자료 (KOSHA MSDS) ${SE(S.kosha[cas]?.fetched)}</h3>${koshaCard(cas, ci)}</div>
     ${vendorCard(x, cas, e)}
@@ -2380,7 +2506,7 @@ ${doc.text}`;
   }
   function prodTable(f) {
     if (!f || !f.asfis_code)
-      return `<p class="note2">${esc(f?.note || "FAO 통계 정보 없음")}</p>`;
+      return `<p class="note2">${esc(f?.note || f?.reason || "FAO 통계 정보 없음")}</p>`;
     const row = (k, x) =>
       x
         ? `<tr><td>${k}</td><td class="num">${x.year}</td><td class="num">${nf(x.world)}</td><td class="num">${nf(x.korea)}</td><td>${x.top.map((c) => esc(c.country) + " " + nf(c.t)).join(", ")}</td></tr>`
@@ -2393,7 +2519,7 @@ ${doc.text}`;
   }
   function kosisTable(k) {
     if (!k || !k.rows)
-      return `<p class="note2">${esc(k?.note || "KOSIS 정보 없음")}</p>`;
+      return `<p class="note2">${esc(k?.note || k?.reason || "KOSIS 정보 없음")}</p>`;
     const yrs = [
       ...new Set(k.rows.flatMap((r) => r.series.map((s) => s.year))),
     ].sort();
@@ -2403,7 +2529,7 @@ ${doc.text}`;
   function speciesCard(name) {
     const s = S.species[nameKey(name)];
     if (!s)
-      return `<div class="card from-ext"><h3>생물종 정보 ${SE()}</h3><p class="note"><i>${esc(name)}</i>의 학명은 외부 DB 조회 시 WoRMS에서 확인합니다. 서식·분포·생산량·사진 API는 현재 미연동입니다.</p></div>`;
+      return `<div class="card from-ext"><h3>생물종 정보 ${SE()}</h3><p class="note"><i>${esc(name)}</i>의 외부 정보는 위의 ‘외부 DB 조회’ 버튼으로 확인할 수 있습니다. 논문에 보고된 실험조건과는 별도 자료입니다.</p></div>`;
     const w = s.worms || {},
       fb = s.fishbase || {},
       tx = w.taxonomy || {};
@@ -2489,14 +2615,14 @@ ${doc.text}`;
   <h4>분포 기록</h4>${kv([
     [
       "OBIS 해양 출현기록",
-      s.obis?.records
+      s.obis?.records != null
         ? `${nf(s.obis.records)}건 (${esc((s.obis.year_range || []).join("–"))})`
-        : "없음",
+        : esc(s.obis?.note || s.obis?.status || "조회 결과 없음"),
     ],
     [
       "GBIF 출현기록",
-      s.gbif
-        ? `${nf(s.gbif.occurrences)}건 · 국내 ${nf(s.gbif.occurrences_korea)}건`
+      (s.gbif?.occurrences ?? s.gbif?.occurrence?.records) != null
+        ? `${nf(s.gbif.occurrences ?? s.gbif.occurrence.records)}건${s.gbif.occurrences_korea != null ? " · 국내 " + nf(s.gbif.occurrences_korea) + "건" : ""}`
         : "–",
     ],
   ])}
@@ -2544,6 +2670,7 @@ ${doc.text}`;
         ["회복기간", t(g.recovery_period)],
       ],
     )}</div>
+  ${(g.experiments || []).length ? `<div class="card from-paper"><h3>독립 실험·표본 구성 ${SB}</h3>${g.experiments.map((e) => `<p><b>${esc(e.id)} ${esc(e.label)}</b><br>시점: ${esc((e.durations || []).join(", "))} · 표본: ${esc(e.sample_size)}<br>${esc(e.pooling_note)} ${loc(e.source_page)}</p>`).join("")}</div>` : ""}
   <div class="card from-paper"><h3>Water quality ${SB}</h3>${kv([["수온", t(g.water_temperature)], ["염분", t(g.salinity)], ["pH", t(g.ph)], ["용존산소", t(g.dissolved_oxygen)], ...(g.other_conditions || []).map((c) => [c.name, t(c.value)])])}</div></div>
   <div class="card from-paper"><h3>Test organism ${SB}</h3><div class="orgrow"><div>${kv(
     [
@@ -2589,6 +2716,11 @@ ${doc.text}`;
       ],
     )}</div>`;
   }
+  // 원본 JSON은 보존하고 화면·Excel에서 통계량을 의미에 맞게 표시합니다.
+  function statisticCell(row) {
+    const stat = FishStatistics.describeRow(row);
+    return `<b>${esc(stat.label)}</b><br>${esc(stat.valueText)}${stat.details ? `<br><span class="src">${esc(Array.isArray(stat.details) ? stat.details.join(" · ") : stat.details)}</span>` : ""}${stat.graphStatus ? `<br><span class="est">${esc(stat.graphStatusLabel || stat.graphStatus)}</span>` : ""}${(stat.warnings || []).map((w) => `<br><span class="nc-r">${esc(w)}</span>`).join("")}`;
+  }
   function tabRes(d, rows) {
     const secs = (d.results_sections || []).filter(
       (s) => s.kind === "endpoint" || !s.kind,
@@ -2629,7 +2761,7 @@ ${doc.text}`;
             String(r.section || "").startsWith(s.id + " "),
           );
           if (!rs.length && (f.cat || q)) return "";
-          return `<div class="card from-paper"><h3>${esc(s.id)} ${esc(s.title)}</h3>${figBlock(d, [...(s.figures || []), ...(s.tables || [])])}${rs.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Endpoint</th><th>대분류</th><th>Tissue</th><th>Dose</th><th>Duration</th><th>Mean ± SD (n)</th><th>Response</th><th>Significance</th><th>근거</th></tr></thead><tbody>${rs.map((r) => `<tr><td>${esc(r.endpoint_std || r.endpoint)}</td><td>${esc(r.endpoint_category)}</td><td>${esc(r.tissue)}</td><td class="num">${esc(r.concentration_text || [r.concentration_value, r.concentration_unit].join(" "))}</td><td class="num">${esc(r.duration_text || [r.duration_value, r.duration_unit].join(" "))}</td><td class="num">${r.mean ? esc(r.mean) + (r.sd ? " ± " + esc(r.sd) : r.se ? " ± " + esc(r.se) + " SE" : "") + (r.value_unit ? " " + esc(r.value_unit) : "") + (r.n ? ` (${esc(r.n)})` : "") + (r.value_source === "graph_estimate" ? `<br><span class="est">그래프 판독값(추정)</span>` : "") : `<span class="nc-r">${esc(r.missing_reason && r.missing_reason !== "null" ? r.missing_reason : "–")}</span>`}</td><td>${resp(r.response)}</td><td>${esc(r.significance)}</td><td title="${esc(r.source_text)}">${loc(r.source_page, r.source_line)}${r.figure_table ? `<br><span class="src">${esc(r.figure_table)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">${(d.meta?.failed_sections || []).includes(s.id) ? "이 소제목은 추출에 실패했습니다." : "추출된 결과가 없습니다."}</p>`}</div>`;
+          return `<div class="card from-paper"><h3>${esc(s.id)} ${esc(s.title)}</h3>${figBlock(d, [...(s.figures || []), ...(s.tables || [])])}${rs.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Endpoint</th><th>대분류</th><th>Tissue</th><th>Dose</th><th>Duration</th><th>통계량·값 (n)</th><th>Response</th><th>Significance</th><th>근거</th></tr></thead><tbody>${rs.map((r) => `<tr><td>${esc(r.endpoint_std || r.endpoint)}</td><td>${esc(r.endpoint_category)}</td><td>${esc(r.tissue)}</td><td class="num">${esc(r.concentration_text || [r.concentration_value, r.concentration_unit].join(" "))}</td><td class="num">${esc(r.duration_text || [r.duration_value, r.duration_unit].join(" "))}</td><td class="num">${statisticCell(r)}</td><td>${resp(r.response)}</td><td>${esc(r.significance)}</td><td title="${esc(r.source_text)}">${loc(r.source_page, r.source_line)}${r.figure_table ? `<br><span class="src">${esc(r.figure_table)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">${(d.meta?.failed_sections || []).includes(s.id) ? "이 소제목은 추출에 실패했습니다." : "추출된 결과가 없습니다."}</p>`}</div>`;
         })
         .join("")
     );
@@ -3072,6 +3204,7 @@ ${doc.text}`;
           "ph",
           "dissolved_oxygen",
           "other_conditions",
+          "experiments",
         ],
       ],
       Results: [
@@ -3114,6 +3247,7 @@ ${doc.text}`;
           "link_status",
           "primary_available",
           "verification_status",
+          ...FishStatistics.exportColumns,
         ],
       ],
       "Integrated analysis": [
@@ -3157,6 +3291,43 @@ ${doc.text}`;
           "asset_id",
           "selection_rule",
           "extracted",
+          "crop_status",
+          "region_method",
+          "crop_box",
+          "needs_review",
+          "graph_structure_summary",
+        ],
+      ],
+      "Graph readings": [
+        [
+          "paper_id",
+          "figure",
+          "page",
+          "panel",
+          "panel_title",
+          "series",
+          "x",
+          "x_unit",
+          "y_unit",
+          "plot_type",
+          "statistic_type",
+          "value",
+          "mean",
+          "median",
+          "q1",
+          "q3",
+          "whisker_low",
+          "whisker_high",
+          "sd",
+          "se",
+          "n",
+          "reading_status",
+          "significance",
+          "significance_symbol",
+          "comparison_reference",
+          "uncertainty",
+          "value_source",
+          "verification_status",
         ],
       ],
       Tables: [
@@ -3401,6 +3572,7 @@ ${doc.text}`;
           (g.other_conditions || [])
             .map((c) => c.name + ": " + c.value)
             .join("; "),
+          J(g.experiments),
         ]);
       const stu = Object.fromEntries(
         (d.reviewed_studies || []).map((x) => [x.id, x]),
@@ -3411,7 +3583,7 @@ ${doc.text}`;
           (d.organisms || [])[0] ||
           {}
         ).scientific_name || "";
-      for (const r of rows)
+      for (const r of FishStatistics.normalizeRows(rows))
         T.Results.push([
           p.id,
           r.group_id,
@@ -3459,6 +3631,7 @@ ${doc.text}`;
               : ""
             : "",
           r.verification_status || "미검증",
+          ...FishStatistics.exportValues(r),
         ]);
       for (const a of d.analyses || [])
         T["Integrated analysis"].push([
@@ -3488,7 +3661,42 @@ ${doc.text}`;
           f.id || "",
           d.figrule === FIGRULE0 ? "기본 기준" : "수정된 기준",
           d.fig_extracted,
+          f.crop_status || "legacy_capture",
+          f.region_method || "",
+          J(f.crop_box),
+          f.needs_review === false ? "no" : "yes",
+          J(
+            f.structure
+              ? {
+                  plot_type: f.structure.plot_type,
+                  reading_status: f.structure.reading_status,
+                  panels: (f.structure.panels || []).map(
+                    ({ id, title, plot_type, x_axis, y_axis }) => ({
+                      id,
+                      title,
+                      plot_type,
+                      x_axis,
+                      y_axis,
+                    }),
+                  ),
+                  warnings: f.structure.warnings,
+                  truncated: f.structure.truncated,
+                }
+              : null,
+          ),
         ]);
+      for (const f of d.figimgs || []) {
+        for (const row of FishFigures.readingRows(f.structure, {
+          label: f.label,
+          page: f.fig_page || f.page,
+        })) {
+          T["Graph readings"].push(
+            T["Graph readings"][0].map((key) =>
+              key === "paper_id" ? p.id : (row[key] ?? ""),
+            ),
+          );
+        }
+      }
       for (const tb of d.tabledata || []) {
         const pre = [p.id, tb.label, tb.caption, tb.page];
         T.Tables.push([...pre, "header", ...tb.columns]);
@@ -3608,6 +3816,31 @@ ${doc.text}`;
           ]);
       }
     }
+    T["External lookups"] = [
+      [
+        "paper_id",
+        "provider",
+        "query",
+        "status",
+        "reason",
+        "source_url",
+        "fetched",
+        "raw_record",
+      ],
+    ];
+    for (const { p, d } of all)
+      for (const lookup of d.external_lookups || []) {
+        T["External lookups"].push([
+          p.id,
+          lookup.provider || lookup.source || "",
+          lookup.query || "",
+          lookup.status,
+          lookup.reason || lookup.message || lookup.note || "",
+          lookup.source_url || lookup.url || "",
+          lookup.fetched || "",
+          J(lookup),
+        ]);
+      }
     T["API calls"] = [
       [
         "paper_id",
@@ -3662,10 +3895,6 @@ ${doc.text}`;
         ]);
       }
     }
-    T["External lookups"] = [["paper_id", "lookup_detail"]];
-    for (const { p, d } of all)
-      for (const lookup of d.external_lookups || [])
-        T["External lookups"].push([p.id, JSON.stringify(lookup)]);
     return T;
   }
   async function exportXlsx() {
@@ -3751,13 +3980,13 @@ ${doc.text}`;
     S.enriching = true;
     updateControls();
     try {
-      $("upmsg").textContent = "PubChem · WoRMS 조회 중…";
+      $("upmsg").textContent = "국내·해외 외부 DB 조회 중…";
       const result = await FishRuntime.enrich(
         { toxicants: d.toxicants || [], organisms: d.organisms || [] },
         signal,
       );
       const o = localLoad();
-      for (const key of ["enrich", "species", "casmap"])
+      for (const key of ["enrich", "species", "casmap", "kosha"])
         o[key] = { ...(o[key] || {}), ...(result[key] || {}) };
       o.data[id] = {
         ...o.data[id],

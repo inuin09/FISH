@@ -1,0 +1,262 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+
+const context = vm.createContext({ structuredClone });
+vm.runInContext(
+  await readFile(new URL("../statistics.js", import.meta.url), "utf8"),
+  context,
+);
+const stats = context.FishStatistics;
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test("legacy fold values move out of mean without changing source data or direction", () => {
+  const raw = Object.freeze({
+    mean: "2.6",
+    sd: "",
+    se: "",
+    n: "10",
+    value_unit: "fold",
+    value_source: "text",
+    response: "Decrease",
+    source_text: "Expression was suppressed 2.6-fold versus control.",
+  });
+  const row = stats.normalizeRow(raw);
+  assert.equal(row.statistic_type, "fold_change");
+  assert.equal(row.value, "2.6");
+  assert.equal(row.mean, "");
+  assert.equal(row.comparison_direction, "decrease");
+  assert.equal(row.statistic_original.mean, "2.6");
+  assert.equal(row.source_text, raw.source_text);
+  assert.equal(raw.mean, "2.6");
+  assert.match(stats.formatValue(row), /배수 변화: 2\.6 fold.*감소/);
+  assert.deepEqual(plain(stats.normalizeRow(row)), plain(row));
+});
+
+test("zero means and boxplot quartiles remain valid without invented deviations", () => {
+  const mean = stats.normalizeRow({
+    statistic_type: "mean",
+    mean: 0,
+    sd: 0,
+    n: 10,
+    value_unit: "mg/L",
+  });
+  assert.equal(mean.value, 0);
+  assert.equal(mean.has_numeric_result, true);
+  assert.match(stats.formatValue(mean), /평균: 0 mg\/L.*SD 0/);
+  const box = stats.normalizeRow({
+    statistic_type: "median",
+    median: 0,
+    q1: 0,
+    q3: 0.4,
+    whisker_low: 0,
+    whisker_high: 1.2,
+    value_source: "graph_estimate",
+  });
+  assert.equal(box.graph_reading_status, "numerical");
+  assert.equal(box.mean, undefined);
+  assert.equal(box.sd, undefined);
+  assert.equal(box.se, undefined);
+  assert.match(stats.formatValue(box), /중앙값: 0.*Q1 0, Q3 0\.4/);
+});
+
+test("sample size and significance alone never count as graph numerical extraction", () => {
+  const row = stats.normalizeRow({
+    mean: "",
+    sd: "",
+    se: "",
+    n: "20",
+    significance: "NS",
+    response: "No change",
+    value_source: "graph_estimate",
+    graph_reading_status: "numerical",
+  });
+  assert.equal(row.has_numeric_result, false);
+  assert.equal(row.graph_reading_status, "qualitative_only");
+  assert.equal(row.mean, "");
+  assert.equal(row.median, undefined);
+  assert.ok(row.normalization_notes.length > 0);
+  const unreadable = stats.normalizeRow({
+    ...row,
+    missing_reason: "해상도 부족으로 판독 불가",
+  });
+  assert.equal(unreadable.graph_reading_status, "unreadable");
+  const pvalue = stats.normalizeRow({
+    evidence_sources: [
+      { source_type: "graph", claim_type: "pvalue", value: "0.01" },
+    ],
+  });
+  assert.equal(pvalue.graph_reading_status, "qualitative_only");
+});
+
+test("unspecified legacy mean is retained as unknown quantity instead of asserted mean", () => {
+  const row = stats.normalizeRow({
+    mean: "0.7",
+    value_unit: "ratio",
+    value_source: "text",
+  });
+  assert.equal(row.statistic_type, "unknown");
+  assert.equal(row.mean, "");
+  assert.equal(row.value, "0.7");
+  assert.equal(row.statistic_original.mean, "0.7");
+  const estimate = stats.normalizeRow({
+    statistic_type: "point_estimate",
+    mean: "24",
+  });
+  assert.equal(estimate.value, "24");
+  assert.equal(estimate.mean, "");
+});
+
+test("range is not averaged and ambiguous boxplot mean requires review", () => {
+  const range = stats.normalizeRow({
+    statistic_type: "range",
+    range_min: "0.44",
+    range_max: "2.86",
+  });
+  assert.equal(range.value, undefined);
+  assert.equal(range.mean, undefined);
+  assert.match(stats.formatValue(range), /범위: 0\.44–2\.86/);
+  const box = stats.normalizeRow({
+    statistic_type: "mean",
+    mean: "1.2",
+    value_source: "graph_estimate",
+    graph_details: { chart_type: "boxplot" },
+  });
+  assert.equal(box.statistic_type, "mean");
+  assert.equal(box.median, undefined);
+  assert.equal(box.requires_manual_review, true);
+  assert.ok(box.normalization_notes.some((note) => note.includes("범례")));
+});
+
+test("contradictory typed evidence is preserved and flagged only for matching comparison", () => {
+  const sources = [
+    {
+      source_type: "text",
+      endpoint: "gene",
+      duration_value: "12",
+      significance: "NS",
+      source_text: "not significant",
+    },
+    {
+      source_type: "graph",
+      endpoint: "gene",
+      duration_value: "12",
+      significance: "p < 0.05",
+      source_text: "# p < 0.05",
+    },
+  ];
+  const before = JSON.stringify(sources);
+  const row = stats.normalizeRow({ evidence_sources: sources });
+  assert.equal(row.evidence_conflict, true);
+  assert.equal(row.evidence_conflict_status, "detected");
+  assert.equal(row.requires_manual_review, true);
+  assert.equal(JSON.stringify(sources), before);
+  assert.equal(row.evidence_sources.length, 2);
+  const otherTime = stats.normalizeRow({
+    evidence_sources: [sources[0], { ...sources[1], duration_value: "24" }],
+  });
+  assert.equal(otherTime.evidence_conflict, false);
+  assert.equal(otherTime.evidence_conflict_status, "not_detected");
+  assert.equal(
+    stats.normalizeRow({ evidence_sources: [sources[0]] })
+      .evidence_conflict_status,
+    "not_checked",
+  );
+});
+
+test("explicit graph opt-out remains stable across subsequent display normalization", () => {
+  const row = stats.normalizeRow(
+    { statistic_type: "median", median: "1.5", value_source: "graph_estimate" },
+    { graphRequested: false },
+  );
+  assert.equal(row.graph_reading_status, "not_requested");
+  assert.equal(stats.describeRow(row).graphStatus, "not_requested");
+  assert.deepEqual(plain(stats.normalizeRow(row)), plain(row));
+});
+
+test("appended Excel fields do not duplicate legacy fields and preserve audit JSON", () => {
+  const legacy = [
+    "mean",
+    "sd",
+    "se",
+    "n",
+    "value_unit",
+    "value_source",
+    "response",
+    "significance",
+    "missing_reason",
+  ];
+  assert.equal(new Set(stats.exportColumns).size, stats.exportColumns.length);
+  assert.ok(stats.exportColumns.every((key) => !legacy.includes(key)));
+  const values = stats.exportValues({ mean: "3.5", value_unit: "fold" });
+  assert.equal(values.length, stats.exportColumns.length);
+  const audit = JSON.parse(
+    values[stats.exportColumns.indexOf("statistic_original")],
+  );
+  assert.equal(audit.mean, "3.5");
+  assert.equal(values[stats.exportColumns.indexOf("value")], "3.5");
+});
+
+test("numeric recognition excludes missing values, censored values, ranges and units", () => {
+  for (const value of [
+    "",
+    "NR",
+    "N/A",
+    "-",
+    null,
+    undefined,
+    false,
+    "<0.05",
+    "1–2",
+    "1 mg/L",
+  ])
+    assert.equal(stats.isNumeric(value), false, String(value));
+  for (const value of [0, "0", "−0.5", ".25", "1e-3"])
+    assert.equal(stats.isNumeric(value), true, String(value));
+  assert.throws(() => stats.normalizeRows([null]), /객체/);
+});
+
+test("paper 88 private baseline: all 11 fold cases corrected and 16 blank graph rows remain qualitative", async (t) => {
+  const fixture = new URL(
+    "../local-data/smoke-20261224-011647/toxicity_all_20261224.json",
+    import.meta.url,
+  );
+  let data;
+  try {
+    data = JSON.parse(await readFile(fixture, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT")
+      return t.skip("Private local baseline is intentionally not committed");
+    throw error;
+  }
+  const rows = data.papers[0].results;
+  const before = JSON.stringify(rows);
+  const normalized = stats.normalizeRows(rows);
+  assert.equal(rows.length, 35);
+  const folds = normalized.filter(
+    (row) => row.statistic_type === "fold_change",
+  );
+  assert.equal(folds.length, 11);
+  assert.ok(
+    folds.every(
+      (row) =>
+        row.mean === "" &&
+        stats.isNumeric(row.value) &&
+        row.statistic_original.mean === row.value,
+    ),
+  );
+  const graphs = normalized.filter(
+    (row) => row.value_source === "graph_estimate",
+  );
+  assert.equal(graphs.length, 16);
+  assert.ok(
+    graphs.every(
+      (row) =>
+        row.graph_reading_status === "qualitative_only" &&
+        !row.has_numeric_result,
+    ),
+  );
+  assert.equal(stats.summarizeRows(rows).graph_numerical, 0);
+  assert.equal(JSON.stringify(rows), before);
+});
