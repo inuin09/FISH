@@ -1172,7 +1172,7 @@ ${doc.text}`;
     return `${head}
 Return {"rows":[${JSON.stringify(rowTemplate)}]}. Omit unused optional statistic/evidence fields; do not repeat empty placeholders.
 - One row per endpoint x tissue x concentration x duration reported in this subsection. Preserve controls and distinct experiments; do not merge independent cohorts or infer n from a different experiment. Identify pooled samples explicitly in source_text.
-- Copy reported table statistics exactly, keeping mean, median, SD and SE separate. A fold change or percentage is a comparison value, never a sample mean.
+- Attached page images may contain tables as well as figures. Use table images to resolve OCR/font corruption of ±, exponents and significance letters; never split a malformed numeric text by guessing. Copy reported table statistics exactly, keeping mean, median, SD and SE separate. A fold change or percentage is a comparison value, never a sample mean.
 - Toxicokinetic / toxicodynamic metrics use statistic_type "estimate", value and value_unit, unless the source explicitly reports a mean.
 - ${withImg ? ($("figs").checked ? "Inspect figures for statistic definitions and significance. Dedicated figure extraction IS enabled: point-by-point numeric readings go into Graph readings separately. Keep Results focused on reported text/table values and endpoint findings; do not duplicate all plot points." : "Dedicated figure extraction is disabled. Read graph values in these Results rows where legible, using median/quartiles for boxplots and mean only when explicitly defined. Mark value_source graph_estimate and record uncertainty. Leave unreadable values empty.") : 'If a value appears only in a figure, leave its numeric fields empty and record the textual response/significance with missing_reason "그래프로만 제시".'}
 - Compare the Results text, figure symbols/captions and Discussion. If they disagree about the same finding, preserve both source statements in evidence_sources, set evidence_conflict and explain in Korean. Do not choose one silently. A caption significance symbol does not establish an exact p value.
@@ -1435,8 +1435,14 @@ ${doc.text}`;
               if (withImg && limits?.images && sec.kind === "endpoint") {
                 const pages = [
                   ...new Set(
-                    (ov.figures || [])
-                      .filter((f) => (sec.figures || []).includes(f.label))
+                    // 숫자·±·위첨자는 PDF 텍스트에서 손상될 수 있어 인용된 표 페이지도 확인합니다.
+                    [...(ov.figures || []), ...(ov.tables || [])]
+                      .filter((f) =>
+                        [
+                          ...(sec.figures || []),
+                          ...(sec.tables || []),
+                        ].includes(f.label),
+                      )
                       .map((f) => +f.page)
                       .filter(Boolean),
                   ),
@@ -1591,7 +1597,7 @@ ${doc.text}`;
       }
       const meta = {
         provider: "openai",
-        prompt_version: "fish-openai-v2",
+        prompt_version: "fish-openai-v3",
         statistics_version: FishStatistics.VERSION,
         figure_version: FishFigures.VERSION,
         file_sha256: fingerprint,
