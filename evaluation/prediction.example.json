@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "description": "일부 오답을 넣은 가상 예제입니다. F1 = 0.5입니다.",
+  "records": [
+    {
+      "paper_id": "example-001",
+      "entity_id": "exposure:water-treatment-a",
+      "field": "exposure.ph",
+      "status": "nr",
+      "value": null
+    },
+    {
+      "paper_id": "example-001",
+      "entity_id": "organism:danio-rerio",
+      "field": "organism.scientific_name",
+      "status": "reported",
+      "value": "Danio rerio"
+    },
+    {
+      "paper_id": "example-001",
+      "entity_id": "exposure:water-treatment-a",
+      "field": "exposure.water_temperature",
+      "status": "reported",
+      "value": "20 ± 1 °C"
+    }
+  ]
+}

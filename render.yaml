@@ -1,0 +1,37 @@
+# GitHub 저장소 루트의 Blueprint입니다. 실제 API 키를 여기에 적지 마세요.
+services:
+  - type: web
+    name: fish-toxicity-api
+    runtime: node
+    plan: free
+    buildCommand: npm run check
+    startCommand: node server/index.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: ACCESS_MODE
+        value: public
+      - key: TRUST_PROXY
+        value: render
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-5.6-sol
+      # GitHub Pages와 Render 화면을 함께 쓸 때 두 origin을 쉼표로 구분합니다.
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: OPENAI_MAX_OUTPUT_TOKENS
+        value: "16000"
+      - key: OPENAI_TIMEOUT_MS
+        value: "180000"
+      - key: MAX_CONCURRENT_REQUESTS
+        value: "2"
+      - key: MAX_REQUESTS_PER_MINUTE
+        value: "60"
+      - key: MAX_REQUESTS_PER_DAY
+        value: "200"
+      - key: PER_IP_REQUESTS_PER_MINUTE
+        value: "12"

@@ -1,0 +1,15 @@
+{
+  "name": "aquatic-toxicity-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "수생독성 논문 추출 대시보드와 OpenAI API 중계 서버",
+  "type": "module",
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "test": "node --test",
+    "check": "node --check app.js && node --check client.js && node --check server/index.mjs"
+  }
+}
