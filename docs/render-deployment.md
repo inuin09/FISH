@@ -4,6 +4,10 @@ GitHub Pages는 화면을 제공하고 Render의 Node 서버가 OpenAI 및 외�
 
 운영 화면: https://inuin09.github.io/FISH/ · API 서버: https://fish-toxicity-api.onrender.com
 
+운영 키는 Render의 **Environment → OPENAI_API_KEY**에서 관리합니다. 로컬 `.env`는 배포 후 이용에 필요하지 않으며 삭제해도 Render 설정은 유지됩니다. GitHub에는 비밀값 없는 `.env.example`만 보관합니다.
+
+화면은 GitHub Pages의 `main` 루트 배포를 사용합니다. 코드 수정 후 커밋·푸시하고 각 서비스의 배포 결과를 확인하세요. Render가 이전 커밋이면 **Manual Deploy → Deploy latest commit**으로 갱신합니다.
+
 ## 생성 및 설정
 
 1. 변경한 저장소를 GitHub에 올리고 Render에서 **New → Web Service → Public Git Repository**로 저장소를 연결합니다. Language는 Node, Instance Type은 **Free ($0/month)**, Build Command는 `npm run check`, Start Command는 `node server/index.mjs`입니다. 환경 변수는 `render.yaml`의 값대로 지정합니다. Blueprint로 생성할 때도 이 파일을 사용할 수 있습니다. DB나 디스크는 생성하지 않습니다.
