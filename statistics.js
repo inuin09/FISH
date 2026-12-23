@@ -146,7 +146,8 @@
       /^(?:fold(?:[ _-]?(?:change|increase|decrease))?|배(?:수|수 변화)?)$/i.test(
         text(row.value_unit),
       );
-    if (foldUnit && type !== "fold_change") {
+    // fold 단위로 보고된 평균·중앙값도 있으므로, 명시된 통계 유형을 단위로 덮어쓰지 않습니다.
+    if (foldUnit && (!TYPES.has(type) || type === "unknown")) {
       audit();
       type = "fold_change";
       note("배수 단위가 명시되어 fold_change로 분류함");
@@ -162,6 +163,14 @@
             : "qualitative";
     }
     row.statistic_type = type;
+    // 유형 자체가 배수 변화임을 명시한 경우의 표시 단위 보완입니다. 원문 단위를 새로 추출한 것은 아닙니다.
+    if (type === "fold_change" && !present(row.value_unit)) {
+      audit();
+      row.value_unit = "fold";
+      note(
+        "명시된 fold_change 유형에 따라 표시 단위를 fold로 보완함; 원문 단위 직접 보고 여부는 원본에 보존함",
+      );
+    }
     // 구 버전 mean 칸은 배수·기타 수치도 담았으므로 명시된 평균만 평균으로 취급합니다.
     if (present(row.mean) && type !== "mean") {
       audit();

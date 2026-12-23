@@ -34,6 +34,72 @@ test("legacy fold values move out of mean without changing source data or direct
   assert.deepEqual(plain(stats.normalizeRow(row)), plain(row));
 });
 
+test("explicit fold_change fills only missing display units with an idempotent source audit", () => {
+  for (const unit of ["", "NR", null, undefined]) {
+    const raw = Object.freeze({
+      statistic_type: "fold_change",
+      value: "2.6",
+      value_unit: unit,
+      comparison_direction: "decrease",
+      source_text: "2.6-fold decrease",
+    });
+    const row = stats.normalizeRow(raw);
+    assert.equal(row.value_unit, "fold");
+    assert.equal(row.value, "2.6");
+    assert.equal(row.mean, undefined);
+    assert.equal(row.statistic_original.value_unit, unit);
+    assert.equal(raw.value_unit, unit);
+    assert.equal(row.source_text, raw.source_text);
+    assert.ok(
+      row.normalization_notes.some((note) => note.includes("표시 단위")),
+    );
+    assert.match(stats.formatValue(row), /2\.6 fold.*감소/);
+    assert.deepEqual(plain(stats.normalizeRow(row)), plain(row));
+  }
+  const explicitUnit = stats.normalizeRow({
+    statistic_type: "fold_change",
+    value: 3,
+    value_unit: "times",
+  });
+  assert.equal(explicitUnit.value_unit, "times");
+  assert.equal(explicitUnit.statistic_original, undefined);
+  const misplaced = stats.normalizeRow({
+    statistic_type: "fold_change",
+    mean: "2.6",
+    value_unit: "",
+  });
+  assert.equal(misplaced.mean, "");
+  assert.equal(misplaced.value, "2.6");
+  assert.equal(misplaced.value_unit, "fold");
+  assert.equal(misplaced.statistic_original.mean, "2.6");
+  assert.equal(misplaced.statistic_original.value_unit, "");
+  assert.deepEqual(plain(stats.normalizeRow(misplaced)), plain(misplaced));
+});
+
+test("explicit mean and median keep their statistical meaning when their measurement unit is fold", () => {
+  for (const type of ["mean", "median"]) {
+    const row = stats.normalizeRow({
+      statistic_type: type,
+      [type]: 0,
+      value_unit: "fold",
+      q1: type === "median" ? 0 : "",
+      q3: type === "median" ? 1.2 : "",
+      value_source: "graph_estimate",
+    });
+    assert.equal(row.statistic_type, type);
+    assert.equal(row[type], 0);
+    assert.equal(row.value, 0);
+    assert.equal(row.value_unit, "fold");
+    assert.equal(row.statistic_original, undefined);
+    assert.equal(row.graph_reading_status, "numerical");
+    assert.deepEqual(plain(stats.normalizeRow(row)), plain(row));
+    assert.match(
+      stats.formatValue(row),
+      type === "mean" ? /^평균: 0 fold/ : /^중앙값: 0 fold/,
+    );
+  }
+});
+
 test("zero means and boxplot quartiles remain valid without invented deviations", () => {
   const mean = stats.normalizeRow({
     statistic_type: "mean",
