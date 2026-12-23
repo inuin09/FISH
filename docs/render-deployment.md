@@ -2,6 +2,8 @@
 
 GitHub Pages는 화면을 제공하고 Render의 Node 서버가 OpenAI 및 외부 API 요청을 중계합니다. 서버는 논문·추출 결과를 파일이나 DB에 저장하지 않습니다. 브라우저의 결과 저장 및 다운로드 동작은 그대로 유지합니다.
 
+운영 화면: https://inuin09.github.io/FISH/ · API 서버: https://fish-toxicity-api.onrender.com
+
 ## 생성 및 설정
 
 1. 변경한 저장소를 GitHub에 올리고 Render에서 **New → Web Service → Public Git Repository**로 저장소를 연결합니다. Language는 Node, Instance Type은 **Free ($0/month)**, Build Command는 `npm run check`, Start Command는 `node server/index.mjs`입니다. 환경 변수는 `render.yaml`의 값대로 지정합니다. Blueprint로 생성할 때도 이 파일을 사용할 수 있습니다. DB나 디스크는 생성하지 않습니다.
