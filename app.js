@@ -878,7 +878,12 @@ function tabSrc(d, rows) {
 async function allData() { for (const p of S.papers) await loadPaper(p.id); return S.papers.map(p => ({ p, d: S.data[p.id] || {}, rows: S.rows[p.id] || [] })); }
 async function saveFile(name, data) {
   const dl = await window.claude?.use?.("downloads").catch(() => null);
-  if (!dl) { $("upmsg").textContent = "이 화면에서는 파일을 내려받을 수 없습니다. claude.ai에서 열어 주세요."; return; }
+  if (!dl) { /* claude.ai 밖(github.io 등): 브라우저 기본 다운로드 */
+    const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    $("upmsg").textContent = name + (S.papers.length ? " 내려받기를 시작했습니다." : " 내려받기를 시작했습니다. 저장된 논문이 없어 제목 행만 들어 있습니다."); return;
+  }
   try { await dl.save({ filename: name, data }); $("upmsg").textContent = name + " 저장했습니다."; } catch (e) { $("upmsg").textContent = e?.code === "declined" ? "저장을 취소했습니다." : "저장하지 못했습니다 (" + (e?.code || "") + ")."; }
 }
 const J = v => Array.isArray(v) ? v.map(show).join("; ") : (v && typeof v === "object" ? JSON.stringify(v) : (v ?? ""));
