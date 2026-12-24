@@ -396,6 +396,83 @@ test("빈 문자열·단위 문자열·범위를 숫자로 만들지 않고 0과
   assert.equal(points[2].reading_status, "unreadable");
 });
 
+test("축 제목 자체가 명시적 시간 단위일 때만 빈 단위를 채우고 출처를 보존한다", () => {
+  for (const label of [
+    "Weeks",
+    "Days",
+    "HOURS",
+    "Week",
+    "seconds",
+    "Minute",
+    "Months",
+    "Years",
+  ]) {
+    const raw = structure("bar", [{ x: "2", value: 0, se: 0.2 }]);
+    raw.panels[0].x_axis = {
+      label,
+      unit: "",
+      scale: "categorical",
+      ticks: ["2", "4"],
+    };
+    const original = JSON.stringify(raw);
+    const once = figures.normalizeStructure(raw),
+      twice = figures.normalizeStructure(once);
+    assert.equal(once.panels[0].x_axis.unit, label);
+    assert.equal(once.panels[0].x_axis.unit_source, "axis_label");
+    assert.deepEqual(
+      plain(twice),
+      plain(once),
+      "재정규화할 때도 관측 출처가 남아야 한다",
+    );
+    assert.equal(once.panels[0].series[0].points[0].value, 0);
+    assert.equal(once.panels[0].series[0].points[0].se, 0.2);
+    assert.equal(once.panels[0].series[0].points[0].x, "2");
+    assert.equal(
+      figures.readingRows(once, { label: "Fig. 1" })[0].x_unit,
+      label,
+    );
+    assert.equal(
+      JSON.stringify(raw),
+      original,
+      "원본 모델 응답은 수정하지 않는다",
+    );
+  }
+});
+
+test("불명확한 시간 라벨이나 기존 단위와의 충돌은 추정·변환하지 않는다", () => {
+  for (const label of [
+    "Time",
+    "Time (weeks)",
+    "Exposure duration",
+    "Weeks / days",
+    "Week 2",
+    "w",
+    "h",
+    "S",
+    "minutes per day",
+    "",
+  ]) {
+    const raw = structure("bar", [{ x: 2, value: 12 }]);
+    raw.panels[0].x_axis = { label, unit: "" };
+    const result = figures.normalizeStructure(raw);
+    assert.equal(result.panels[0].x_axis.unit, "");
+    assert.equal(result.panels[0].x_axis.unit_source, undefined);
+  }
+  for (const unit of ["h", "NR", "NA", "days"]) {
+    const raw = structure("bar", [{ x: 2, value: 12 }]);
+    raw.panels[0].x_axis = {
+      label: "Weeks",
+      unit,
+      unit_source: "paper_caption",
+    };
+    const result = figures.normalizeStructure(raw);
+    assert.equal(result.panels[0].x_axis.unit, unit);
+    assert.equal(result.panels[0].x_axis.unit_source, "paper_caption");
+    assert.equal(result.panels[0].series[0].points[0].x, 2);
+    assert.equal(result.panels[0].series[0].points[0].value, 12);
+  }
+});
+
 test("출력은 그림당 100점으로 제한하고 생략 사실을 기록한다", () => {
   const result = figures.normalizeStructure(
     structure(

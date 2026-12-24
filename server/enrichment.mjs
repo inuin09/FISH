@@ -1,6 +1,7 @@
 import { ApiError } from "./errors.mjs";
 import { createLookup, nameKey, statusRecord } from "./external-http.mjs";
 import {
+  chemicalIdentityKey,
   lookupChemical,
   lookupChemicalAnnotations,
   usableName,
@@ -54,16 +55,30 @@ export function createEnricher(
         "Vendor live price and stock",
       ],
     };
+    // 같은 일반명에 여러 형태가 있으면 구버전 이름 별칭을 만들지 않습니다.
+    const identitiesByName = new Map();
+    for (const toxicant of toxicants) {
+      const name = nameKey(toxicant.name);
+      if (!identitiesByName.has(name)) identitiesByName.set(name, new Set());
+      identitiesByName.get(name).add(chemicalIdentityKey(toxicant));
+    }
     const seenChemicals = new Set(),
       seenCAS = new Set();
     for (const toxicant of toxicants) {
-      const key = `${nameKey(toxicant.name)}:${toxicant.cas_source === "paper" ? toxicant.cas : ""}`;
+      const identityKey = chemicalIdentityKey(toxicant);
+      const key = `${identityKey}:${toxicant.cas_source === "paper" ? toxicant.cas : ""}`;
       if (seenChemicals.has(key)) continue;
       seenChemicals.add(key);
       const result = await lookupChemical(toxicant, lookup, signal);
       output.lookups.push(...result.lookups);
-      if (result.casMapping && usableName(String(toxicant.name || "")))
-        output.casmap[nameKey(toxicant.name)] = result.casMapping;
+      if (result.casMapping) {
+        output.casmap[identityKey] = result.casMapping;
+        if (
+          usableName(String(toxicant.name || "")) &&
+          identitiesByName.get(nameKey(toxicant.name)).size === 1
+        )
+          output.casmap[nameKey(toxicant.name)] = result.casMapping;
+      }
       if (!result.cas || seenCAS.has(result.cas)) continue;
       seenCAS.add(result.cas);
       output.enrich[result.cas] = result.data;

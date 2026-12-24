@@ -401,7 +401,9 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
       : S[kind] || {};
   }
   function casInfo(x, d) {
-    const m = externalMap("casmap", d)[nameKey(x.name)] || null,
+    const mappings = externalMap("casmap", d),
+      identity = `identity:${JSON.stringify([nameKey(x.name), nameKey(x.subtype)])}`,
+      m = mappings[identity] || mappings[nameKey(x.name)] || null,
       own = validCas(x.cas) ? String(x.cas).trim() : "";
     if (own && x.cas_source === "paper")
       return {
@@ -482,10 +484,10 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
       : "";
     const cands =
       ci.src === "check" && m && (m.candidates || []).length
-        ? `<div class="src">후보: ${m.candidates.map((c) => esc(c.cas) + " (" + esc((c.sources || []).join(", ")) + ")").join(" / ")}</div>`
+        ? `<div class="src">식별 후보: ${m.candidates.map((c) => (typeof c === "string" ? esc(c) : typeof c === "number" ? `CID ${esc(c)}` : esc(c.cas) + (c.sources?.length ? " (" + esc(c.sources.join(", ")) + ")" : ""))).join(" / ")}</div>`
         : "";
     const basis = m
-      ? `<div class="src">${esc(m.basis || "")}${m.name_kor ? " · 국문명 " + esc(m.name_kor) : ""} · 조회일 ${esc(m.fetched || "")}</div>`
+      ? `<div class="src">${m.identity_query ? `조회${m.identity_basis === "reported_subtype" ? "한 화학형태" : "명"}: ${esc(m.identity_query)}<br>` : ""}${esc(m.basis || m.reason || m.match_type || m.source || "")}${m.name_kor ? " · 국문명 " + esc(m.name_kor) : ""} · 조회일 ${esc(m.fetched || "")}${m.note ? `<br>${esc(m.note)}` : ""}</div>`
       : "";
     const k = ci.cas ? externalMap("kosha", d)[ci.cas] : null;
     const ks =
@@ -2896,7 +2898,8 @@ ${doc.text}`;
   <p class="src wrap">출처: ${esc((s.sources || []).join(", "))} · 조회일 ${esc(s.fetched)}. 확인되지 않은 값은 비워 두었습니다(–).</p></div>`;
   }
   function tabExp(d) {
-    const g = (d.groups || []).find((x) => x.id === S.grp);
+    const conditions = FishConditions.resolve(d);
+    const g = conditions.groups.find((x) => x.id === S.grp);
     if (!g) return `<p class="note">처리군 정보가 없습니다.</p>`;
     const o =
       (d.organisms || []).find((x) => x.id === g.organism_id) ||
@@ -2926,7 +2929,7 @@ ${doc.text}`;
       ],
     )}</div>
   ${(g.experiments || []).length ? `<div class="card from-paper"><h3>독립 실험·표본 구성 ${SB}</h3>${g.experiments.map((e) => `<p><b>${esc(e.id)} ${esc(e.label)}</b><br>시점: ${esc((e.durations || []).join(", "))} · 표본: ${esc(e.sample_size)}<br>${esc(e.pooling_note)} ${loc(e.source_page)}</p>`).join("")}</div>` : ""}
-  <div class="card from-paper"><h3>Water quality ${SB}</h3>${kv([["수온", t(g.water_temperature)], ["염분", t(g.salinity)], ["pH", t(g.ph)], ["용존산소", t(g.dissolved_oxygen)], ...(g.other_conditions || []).map((c) => [c.name, t(c.value)])])}</div></div>
+  <div class="card from-paper"><h3>Water quality ${SB}</h3>${conditionNotes(conditions, g.id)}${kv([["수온", t(g.water_temperature)], ["염분", t(g.salinity)], ["pH", t(g.ph)], ["용존산소", t(g.dissolved_oxygen)], ...(g.other_conditions || []).map((c) => [c.name, t(c.value)])])}</div></div>
   <div class="card from-paper"><h3>Test organism ${SB}</h3><div class="orgrow"><div>${kv(
     [
       ["대상 생물", t(o.group)],
@@ -2945,6 +2948,16 @@ ${doc.text}`;
   )}</div>${photoFig(o.scientific_name, d)}</div></div>
   ${speciesCard(o.scientific_name, d)}
   ${[...evFor(d, "group", g.id), ...evFor(d, "organism", o.id)].length ? `<details class="card"><summary>근거</summary>${[...evFor(d, "group", g.id), ...evFor(d, "organism", o.id)].map(evRow).join("")}</details>` : ""}`;
+  }
+  // 최초 추출은 그대로 두고, 적용 범위가 명확한 수질표의 값을 표시합니다.
+  function conditionNotes(conditions, groupId) {
+    const audit = conditions.audit.filter((row) => row.group_id === groupId);
+    const used = audit.filter((row) => row.status === "table_preferred");
+    const notices = conditions.warnings
+      .map((warning) => `<p class="note">${esc(warning)}</p>`)
+      .join("");
+    if (!audit.length) return notices;
+    return `${notices}<p class="note">${esc(conditions.notice)}</p>${used.length ? `<details><summary>최초 추출과 다른 항목 ${used.length}개 · 원문 검토 필요</summary>${used.map((row) => `<p><b>${esc(row.name || row.field)}</b>: ${esc(row.original_value)} → ${esc(row.table_value)}<br><span class="src">${esc(row.table_label)} ${loc(row.page)} · ${row.difference_type === "unit_conflict" ? "단위 불일치 · " : ""}${esc(row.reason || "표의 값·단위 채택")}</span></p>`).join("")}</details>` : ""}`;
   }
   const filtHead = (f, n, extra) =>
     `<div class="filters"><select id="fcat" aria-label="지표 대분류"><option value="">모든 대분류</option>${CATS.map((c) => `<option ${f.cat === c ? "selected" : ""}>${c}</option>`).join("")}${extra ? `<option value="Prediction" ${f.cat === "Prediction" ? "selected" : ""}>Prediction (예측모형)</option>` : ""}</select><input id="fq" placeholder="지표·조직 검색" value="${esc(f.q)}" aria-label="지표 검색"><span class="note" style="color:var(--mut)">${n} · ▲ 증가 ▼ 감소 (대조군 대비) · 검증 상태: 모두 미검증</span></div>`;
@@ -3462,6 +3475,28 @@ ${doc.text}`;
           "dissolved_oxygen",
           "other_conditions",
           "experiments",
+          "water_quality_basis",
+          "condition_review_required",
+        ],
+      ],
+      "Condition audit": [
+        [
+          "paper_id",
+          "group_id",
+          "field",
+          "name",
+          "original_value",
+          "table_value",
+          "table_label",
+          "source_page",
+          "raw_label",
+          "raw_cell",
+          "status",
+          "reason",
+          "requires_manual_review",
+          "reconciliation_version",
+          "difference_type",
+          "source_verification",
         ],
       ],
       Results: [
@@ -3844,7 +3879,46 @@ ${doc.text}`;
           J(o.tissues),
           ...spCols(o.scientific_name, d),
         ]);
-      for (const g of d.groups || [])
+      const conditions = FishConditions.resolve(d);
+      for (const entry of conditions.audit)
+        T["Condition audit"].push([
+          p.id,
+          entry.group_id,
+          entry.field,
+          entry.name,
+          entry.original_value,
+          entry.table_value,
+          entry.table_label,
+          entry.page,
+          entry.raw_label,
+          entry.raw_cell,
+          entry.status,
+          entry.reason,
+          entry.requires_manual_review,
+          conditions.version,
+          entry.difference_type,
+          entry.source_verification,
+        ]);
+      for (const warning of conditions.warnings)
+        T["Condition audit"].push([
+          p.id,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "warning",
+          warning,
+          true,
+          conditions.version,
+          "",
+          "unverified_model_table_extraction",
+        ]);
+      for (const g of conditions.groups)
         T.Exposure.push([
           p.id,
           g.id,
@@ -3868,6 +3942,18 @@ ${doc.text}`;
             .map((c) => c.name + ": " + c.value)
             .join("; "),
           J(g.experiments),
+          conditions.audit
+            .filter(
+              (entry) =>
+                entry.group_id === g.id &&
+                ["matched", "table_preferred"].includes(entry.status),
+            )
+            .map((entry) => entry.table_label)
+            .filter((value, index, all) => all.indexOf(value) === index)
+            .join("; ") || "overview (unverified)",
+          conditions.audit.some(
+            (entry) => entry.group_id === g.id && entry.requires_manual_review,
+          ) || conditions.warnings.length > 0,
         ]);
       const stu = Object.fromEntries(
         (d.reviewed_studies || []).map((x) => [x.id, x]),
@@ -4483,6 +4569,7 @@ ${doc.text}`;
           papers: all.map(({ p, d, rows }) => ({
             id: p.id,
             ...d,
+            condition_reconciliation: FishConditions.resolve(d),
             results: rows,
           })),
         },

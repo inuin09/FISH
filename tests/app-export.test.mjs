@@ -4,12 +4,21 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { referenceLookup } from "../server/providers-reference.mjs";
 
-const [appSource, statisticsSource, figuresSource, extractionSource] =
-  await Promise.all(
-    ["app.js", "statistics.js", "figures.js", "extraction.js"].map((file) =>
-      readFile(new URL(`../${file}`, import.meta.url), "utf8"),
-    ),
-  );
+const [
+  appSource,
+  statisticsSource,
+  figuresSource,
+  extractionSource,
+  conditionsSource,
+] = await Promise.all(
+  [
+    "app.js",
+    "statistics.js",
+    "figures.js",
+    "extraction.js",
+    "conditions.js",
+  ].map((file) => readFile(new URL(`../${file}`, import.meta.url), "utf8")),
+);
 
 function harness(workspace) {
   // 초기 화면 이벤트/네트워크만 제외하고 실제 카드·내보내기 함수를 실행합니다.
@@ -46,6 +55,7 @@ function harness(workspace) {
   vm.runInContext(statisticsSource, context);
   vm.runInContext(figuresSource, context);
   vm.runInContext(extractionSource, context);
+  vm.runInContext(conditionsSource, context);
   vm.runInContext(
     appSource.slice(0, appSource.indexOf(marker)) +
       "\n globalThis.__app = {S,hydrate,tables,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc};\n}",
@@ -123,6 +133,108 @@ function minimalWorkspace() {
     species: {},
   };
 }
+
+test("chemical form identity takes priority over a legacy common-name mapping", () => {
+  const workspace = minimalWorkspace();
+  const paper = workspace.data["test-paper"];
+  const nitrate = {
+    id: "T1",
+    name: "lead",
+    subtype: "Lead (II) nitrate",
+    cas: "NR",
+    cas_source: "unreported",
+  };
+  const metal = {
+    id: "T2",
+    name: "lead",
+    subtype: "elemental lead",
+    cas: "NR",
+    cas_source: "unreported",
+  };
+  paper.toxicants = [nitrate, metal];
+  paper.external_snapshot = {
+    casmap: {
+      lead: { status: "confirmed", cas: "7439-92-1" },
+      'identity:["lead","lead (ii) nitrate"]': {
+        status: "confirmed",
+        cas: "10099-74-8",
+        identity_query: "Lead (II) nitrate",
+        identity_basis: "reported_subtype",
+      },
+      'identity:["lead","elemental lead"]': {
+        status: "confirmed",
+        cas: "7439-92-1",
+      },
+    },
+  };
+  const app = harness(workspace);
+  const d = app.S.data["test-paper"];
+  assert.equal(app.casInfo(nitrate, d).cas, "10099-74-8");
+  assert.equal(app.casInfo(metal, d).cas, "7439-92-1");
+  assert.equal(
+    app.casInfo({ ...nitrate, cas: "7439-92-1", cas_source: "paper" }, d).cas,
+    "7439-92-1",
+  );
+  const exported = app.tables(allRows(app)).Toxicant;
+  assertAligned(app.tables(allRows(app)));
+  assert.ok(exported[1].includes("10099-74-8"));
+  assert.match(app.tabTox(d), /조회한 화학형태: Lead \(II\) nitrate/);
+});
+
+test("water quality uses explicit table units in display and Excel while preserving the original", () => {
+  const workspace = minimalWorkspace();
+  const paper = workspace.data["test-paper"];
+  paper.organisms[0].id = "O1";
+  paper.groups = [
+    {
+      id: "G1",
+      organism_id: "O1",
+      water_temperature: "18 7 1 °C",
+      ph: "7.5 7 0.2",
+      dissolved_oxygen: "6 7 0.1 mg/L",
+      other_conditions: [{ name: "Ammonia", value: "2 7 0.1 mg/L" }],
+      experiments: [{ id: "E1" }],
+    },
+  ];
+  paper.tabledata = [
+    {
+      label: "Table 1",
+      page: 2,
+      caption: "Water quality and experimental conditions.",
+      columns: ["Item", "Value"],
+      rows: [
+        ["Temperature (°C)", "18 ± 1"],
+        ["pH", "7.5 ± 0.2"],
+        ["Dissolved oxygen (mg/L)", "6 ± 0.1"],
+        ["Ammonia (μg/L)", "2 ± 0.1"],
+      ],
+    },
+  ];
+  const app = harness(workspace);
+  app.S.grp = "G1";
+  const before = JSON.stringify(app.S.data);
+  const html = app.tabExp(app.S.data["test-paper"]);
+  const result = app.tables(allRows(app));
+  assertAligned(result);
+  assert.match(cell(result.Exposure, "other_conditions"), /2 ± 0.1 μg\/L/);
+  assert.match(html, /2 ± 0.1 μg\/L/);
+  assert.match(html, /최초 추출/);
+  assert.match(html, /사람 검증 전/);
+  const audit = result["Condition audit"];
+  const status = audit[0].indexOf("status");
+  assert.equal(
+    audit.slice(1).filter((row) => row[status] === "table_preferred").length,
+    4,
+  );
+  assert.ok(
+    audit
+      .slice(1)
+      .some(
+        (row) => row[audit[0].indexOf("difference_type")] === "unit_conflict",
+      ),
+  );
+  assert.equal(JSON.stringify(app.S.data), before);
+});
 
 test("legacy vendor objects and new vendor arrays render and export without column drift", () => {
   const cases = [

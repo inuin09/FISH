@@ -7,7 +7,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "2026-12-24.3";
+  const VERSION = "2026-12-24.4";
   const IDENTITY = [1, 0, 0, 1, 0, 0];
   const LIMITS = Object.freeze({
     panels: 16,
@@ -816,9 +816,18 @@
 
   function axis(input) {
     const a = input && typeof input === "object" ? input : {};
+    const label = text(a.label),
+      reportedUnit = text(a.unit, 100);
+    // 축 제목 전체가 명시적인 시간 단위 이름일 때만 그대로 옮깁니다.
+    // 'Time (weeks)', 약어, 혼합 단위는 해석하지 않고 기존 단위도 덮지 않습니다.
+    const unitFromLabel =
+      !reportedUnit &&
+      /^(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)$/i.test(label);
+    const unitSource = unitFromLabel ? "axis_label" : text(a.unit_source, 100);
     return {
-      label: text(a.label),
-      unit: text(a.unit, 100),
+      label,
+      unit: unitFromLabel ? label : reportedUnit,
+      ...(unitSource ? { unit_source: unitSource } : {}),
       scale: ["linear", "log", "categorical"].includes(a.scale)
         ? a.scale
         : "unknown",

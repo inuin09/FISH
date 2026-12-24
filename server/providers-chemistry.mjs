@@ -22,13 +22,74 @@ export const usableName = (value) =>
   value.length <= 300 &&
   !/^(NR|NA|N\/A|unknown|not reported)$/i.test(value);
 
+// 일반명 하나에 다른 염·수화물 등이 공존할 수 있으므로 원문 세부 형태까지 키에 포함합니다.
+export const chemicalIdentityKey = (toxicant) =>
+  `identity:${JSON.stringify([nameKey(toxicant.name), nameKey(toxicant.subtype)])}`;
+
+// 산화수 괄호 주변의 공백만 정규화합니다. 염, 수화물, 이성질체 표기는 제거하지 않습니다.
+const chemicalNameKey = (value) =>
+  nameKey(value).replace(
+    /\s*\(\s*(i|ii|iii|iv|v|vi|vii|viii|ix|x)\s*\)\s*/g,
+    "($1)",
+  );
+const genericSubtype =
+  /^(?:cyanotoxins?|phycotoxins?|mycotoxins?|metals?|heavy metals?|metalloids?|metals? and metalloids?|organic compounds?|inorganic compounds?|polymers?|polymer type|microplastics?|nanoplastics?|pesticides?|herbicides?|insecticides?|fungicides?|antibiotics?|pharmaceuticals?|금속|중금속|남조독소|고분자|미세플라스틱|나노플라스틱)$/i;
+const uncertainSubtype =
+  /\b(?:mixture|mixed|unspecified|unknown|various|salt|salts|compound|compounds|form|forms|type|types|nanoparticles?|microparticles?|particles?)\b|[;\n]|\b(?:or|and)\b|혼합|불명|미상|염류|화합물|종류|^(?:nitrate|nitrite|sulfate|sulphate|chloride|bromide|iodide|oxide|hydroxide|phosphate|acetate|carbonate|hydrate)$/i;
+
+/** 추출된 subtype을 화학 형태 후보로 사용하되 범주·혼합물에서 특정 물질을 추측하지 않습니다. */
+function chemicalQuery(toxicant, name) {
+  const subtype =
+    typeof toxicant.subtype === "string" ? toxicant.subtype.trim() : "";
+  if (
+    !usableName(subtype) ||
+    nameKey(subtype) === nameKey(name) ||
+    genericSubtype.test(subtype)
+  )
+    return { query: name, identity_basis: "reported_name" };
+  if (uncertainSubtype.test(subtype) || subtype.length > 200)
+    return {
+      query: subtype,
+      identity_basis: "reported_subtype",
+      blocked: true,
+    };
+  return { query: subtype, identity_basis: "reported_subtype" };
+}
+
 export async function lookupChemical(toxicant, lookup, signal) {
   const reported = typeof toxicant.cas === "string" ? toxicant.cas.trim() : "";
   const paperCAS =
     validCas(reported) && toxicant.cas_source === "paper" ? reported : "";
   const name = typeof toxicant.name === "string" ? toxicant.name.trim() : "";
-  const query = paperCAS || name;
-  if (!paperCAS && !usableName(name))
+  const selected = paperCAS
+    ? { query: paperCAS, identity_basis: "reported_cas" }
+    : chemicalQuery(toxicant, name);
+  const { query, identity_basis } = selected;
+  const identity = {
+    name,
+    subtype:
+      typeof toxicant.subtype === "string" ? toxicant.subtype.trim() : "",
+    identity_query: query,
+    identity_basis,
+  };
+  if (selected.blocked) {
+    const reason =
+      "세부 유형이 혼합물·범주 또는 불명확한 화학 형태여서 일반명으로 대체하거나 CAS를 추측하지 않습니다.";
+    return {
+      lookups: [statusRecord("PubChem", query, "ambiguous", reason)],
+      casMapping: {
+        ...identity,
+        status: "check",
+        match_status: "ambiguous",
+        cas: "",
+        candidates: [],
+        source: "unresolved reported chemical form",
+        fetched: today(),
+        reason,
+      },
+    };
+  }
+  if (!paperCAS && !usableName(query))
     return {
       lookups: [
         statusRecord(
@@ -86,7 +147,7 @@ export async function lookupChemical(toxicant, lookup, signal) {
         casMapping: {
           status: property.status === "ambiguous" ? "check" : property.status,
           match_status: property.status,
-          name,
+          ...identity,
           cas: "",
           candidates: property.candidates || [],
           source: "PubChem",
@@ -98,14 +159,16 @@ export async function lookupChemical(toxicant, lookup, signal) {
     const synonyms = await lookup(
       {
         provider: "PubChem synonyms",
-        query: name,
+        query,
         url: `${PUBCHEM}cid/${property.raw.CID}/synonyms/JSON`,
         transform(payload) {
           const info = list(payload?.InformationList?.Information).find(
             (row) => row.CID === property.raw.CID,
           );
           const terms = list(info?.Synonym);
-          const exact = terms.some((term) => nameKey(term) === nameKey(name));
+          const exact = terms.some(
+            (term) => chemicalNameKey(term) === chemicalNameKey(query),
+          );
           const candidates = [
             ...new Set(terms.filter((term) => validCas(term))),
           ].slice(0, 30);
@@ -119,7 +182,7 @@ export async function lookupChemical(toxicant, lookup, signal) {
               : "ambiguous",
             exact_name_match: exact,
             candidates,
-            matched_name: exact ? name : "",
+            matched_name: exact ? query : "",
             cid: property.raw.CID,
             reason: !exact
               ? "동의어에서 물질명이 정확히 일치하지 않아 자동 연결하지 않습니다."
@@ -136,7 +199,7 @@ export async function lookupChemical(toxicant, lookup, signal) {
     casMapping = {
       status: cas ? "confirmed" : "check",
       match_status: synonyms.status,
-      name,
+      ...identity,
       cas,
       candidates: synonyms.candidates || [],
       cid: property.raw.CID,
@@ -146,7 +209,7 @@ export async function lookupChemical(toxicant, lookup, signal) {
       cas_source: "external_db",
       match_type: "exact synonym + unique valid CAS",
       reason: synonyms.reason,
-      note: "외부 DB CAS입니다. 논문 미보고(NR)를 바꾸지 않습니다. 입자 크기·제형·혼합물 구성은 별도 검토해야 합니다.",
+      note: "외부 DB CAS입니다. 논문 미보고(NR)를 바꾸지 않습니다. 원문 세부 형태가 있으면 그 화학 형태를 식별하며 일반명·원소의 CAS로 대체하지 않습니다. 입자 크기·제형·혼합물 구성은 별도 검토해야 합니다.",
     };
   }
   if (!cas) return { lookups, casMapping };
@@ -166,6 +229,7 @@ export async function lookupChemical(toxicant, lookup, signal) {
             ? "reported CAS"
             : "exact synonym + unique valid CAS",
           cas_source: paperCAS ? "paper" : "external_db",
+          ...identity,
           eu_status: "not_integrated",
           vendors_status: "not_integrated",
         }

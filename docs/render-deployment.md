@@ -6,6 +6,8 @@ GitHub Pages는 화면을 제공하고 Render의 Node 서버가 OpenAI 및 외�
 
 운영 키는 Render의 **Environment → OPENAI_API_KEY**에서 관리합니다. 로컬 `.env`는 배포 후 이용에 필요하지 않으며 삭제해도 Render 설정은 유지됩니다. GitHub에는 비밀값 없는 `.env.example`만 보관합니다.
 
+2026-12-24 확인: `99053e5`를 Render에 수동 배포했고, `/api/health`의 실행 커밋·Free 요금제·GitHub Pages 배포 성공을 확인했습니다. Render 설정 화면에서 Auto-Deploy `On Commit` 선택을 확인했습니다. 설정은 변경하지 않고 Cancel로 닫았습니다. 이 설정 확인과 새 푸시의 실제 자동 배포 완료는 구분하며 실행 커밋을 대조합니다. 이후 코드·공식 참조파일 갱신 커밋도 운영 서버의 배포 커밋과 대조해야 합니다.
+
 화면은 GitHub Pages의 `main` 루트 배포를 사용합니다. 코드 수정 후 커밋·푸시하고 각 서비스의 배포 결과를 확인하세요. Render가 이전 커밋이면 **Manual Deploy → Deploy latest commit**으로 갱신합니다.
 
 ## 생성 및 설정
@@ -35,3 +37,5 @@ Render의 관리 프록시를 거쳐서만 접근되는 배포에 `TRUST_PROXY=r
 ## 외부 DB 인증값
 
 Render Environment에 `KECO_API_KEY`, `KOSHA_API_KEY`, `KOSIS_API_KEY`, `LAW_API_OC`를 등록합니다. 기존 OpenAI 키는 그대로 유지합니다. 키를 GitHub·config.js·브라우저에 넣지 않습니다. 변경 후 새 코드로 배포해야 적용됩니다. [외부 연결 안내](external-integrations.md)를 참고하세요. FishBase·SeaLifeBase·FAO 참조자료는 공개 원본에서 생성한 배포 파일이며 별도의 DB나 유료 디스크를 요구하지 않습니다.
+
+공식 파일 갱신용 GitHub Actions 두 작업은 수동 실행 성공을 확인했으며 변경된 원본이 없어 데이터 커밋은 발생하지 않았습니다. 파일 갱신 작업과 Render 배포는 별도 단계입니다. [배포·검증 범위](connection-status.md#배포와-검증-범위)를 참고하세요.

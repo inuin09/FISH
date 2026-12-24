@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { createEnricher, validCas } from "../server/enrichment.mjs";
 import { createLookup, publicURL, xmlItems } from "../server/external-http.mjs";
 import {
+  chemicalIdentityKey,
+  lookupChemical,
+} from "../server/providers-chemistry.mjs";
+import {
   lookupKeco,
   lookupKosha,
   lookupKosis,
@@ -111,6 +115,184 @@ test("paper CAS persists when PubChem fails", async () => {
   assert.equal(out.enrich["7439-92-1"].status, "error");
   assert.equal(out.lookups[0].http_status, 503);
   assert.equal(out.casmap.lead, undefined);
+});
+
+test("reported chemical subtype resolves the salt without replacing paper NR or using the element", async () => {
+  const calls = [];
+  const input = {
+    name: "lead",
+    subtype: "Lead (II) nitrate",
+    cas: "NR",
+    cas_source: "unreported",
+  };
+  const unchanged = structuredClone(input);
+  const out = await createEnricher(async (url) => {
+    calls.push(url);
+    if (url.includes("pug_view")) return json({}, 404);
+    if (url.includes("/synonyms/"))
+      return json({
+        InformationList: {
+          Information: [
+            { CID: 24924, Synonym: ["Lead(II) nitrate", "10099-74-8"] },
+          ],
+        },
+      });
+    assert.ok(url.includes("/name/Lead%20(II)%20nitrate/"));
+    return json({
+      PropertyTable: {
+        Properties: [{ CID: 24924, MolecularFormula: "N2O6Pb" }],
+      },
+    });
+  }, options())({ toxicants: [input] }, signal());
+  assert.deepEqual(input, unchanged);
+  assert.equal(out.casmap[chemicalIdentityKey(input)].cas, "10099-74-8");
+  assert.equal(out.casmap.lead.identity_basis, "reported_subtype");
+  assert.equal(out.casmap.lead.identity_query, "Lead (II) nitrate");
+  assert.equal(out.enrich["10099-74-8"].formula, "N2O6Pb");
+  assert.equal(out.enrich["7439-92-1"], undefined);
+  assert.ok(!calls.some((url) => url.includes("/name/lead/")));
+});
+
+test("same general name with different chemical forms retains separate identities and has no shared alias", async () => {
+  const forms = [
+    {
+      name: "lead",
+      subtype: "Lead(II) nitrate",
+      cid: 24924,
+      cas: "10099-74-8",
+    },
+    {
+      name: "lead",
+      subtype: "Lead(II) chloride",
+      cid: 24459,
+      cas: "7758-95-4",
+    },
+  ];
+  const seen = [];
+  const out = await createEnricher(async (url) => {
+    if (url.includes("pug_view")) return json({}, 404);
+    const form = forms.find(
+      (x) =>
+        url.includes(`/cid/${x.cid}/`) ||
+        decodeURIComponent(url).includes(`/name/${x.subtype}/`),
+    );
+    assert.ok(form);
+    seen.push(form.subtype);
+    return url.includes("/synonyms/")
+      ? json({
+          InformationList: {
+            Information: [{ CID: form.cid, Synonym: [form.subtype, form.cas] }],
+          },
+        })
+      : json({ PropertyTable: { Properties: [{ CID: form.cid }] } });
+  }, options())(
+    {
+      toxicants: forms.map(({ name, subtype }) => ({
+        name,
+        subtype,
+        cas: "NR",
+        cas_source: "unreported",
+      })),
+    },
+    signal(),
+  );
+  assert.equal(out.casmap.lead, undefined);
+  for (const form of forms) {
+    assert.equal(out.casmap[chemicalIdentityKey(form)].cas, form.cas);
+    assert.ok(out.enrich[form.cas]);
+    assert.equal(seen.filter((x) => x === form.subtype).length, 2);
+  }
+});
+
+test("uncertain forms and failed exact subtype matches never fall back to an element CAS", async () => {
+  for (const subtype of [
+    "metal salt",
+    "lead nitrate or chloride",
+    "nitrate",
+    "unknown lead compound",
+    "lead nanoparticles",
+  ]) {
+    const out = await lookupChemical(
+      { name: "lead", subtype, cas: "NR" },
+      async () => {
+        throw new Error("ambiguous form must not be queried");
+      },
+      signal(),
+    );
+    assert.equal(out.cas, undefined);
+    assert.equal(out.casMapping.status, "check");
+    assert.equal(out.lookups[0].status, "ambiguous");
+  }
+  const seen = [];
+  const out = await lookupChemical(
+    { name: "lead", subtype: "Lead(II) nitrate", cas: "NR" },
+    createLookup(
+      async (url) => {
+        seen.push(url);
+        return json({}, 404);
+      },
+      { spacingMs: 0 },
+    ),
+    signal(),
+  );
+  assert.equal(out.cas, undefined);
+  assert.equal(out.casMapping.match_status, "notfound");
+  assert.equal(seen.length, 1);
+  assert.ok(decodeURIComponent(seen[0]).includes("/name/Lead(II) nitrate/"));
+  const hydrate = await lookupChemical(
+    { name: "cadmium", subtype: "Cadmium chloride dihydrate", cas: "NR" },
+    createLookup(
+      async (url) =>
+        url.includes("/synonyms/")
+          ? json({
+              InformationList: {
+                Information: [
+                  { CID: 24947, Synonym: ["Cadmium chloride", "10108-64-2"] },
+                ],
+              },
+            })
+          : json({ PropertyTable: { Properties: [{ CID: 24947 }] } }),
+      { spacingMs: 0 },
+    ),
+    signal(),
+  );
+  assert.equal(hydrate.cas, undefined);
+  assert.equal(hydrate.casMapping.match_status, "ambiguous");
+});
+
+test("paper CAS takes priority over subtype while category-only subtype keeps exact name lookup", async () => {
+  const seen = [];
+  await lookupChemical(
+    {
+      name: "lead",
+      subtype: "Lead(II) nitrate",
+      cas: "7439-92-1",
+      cas_source: "paper",
+    },
+    createLookup(
+      async (url) => {
+        seen.push(url);
+        return json({}, 404);
+      },
+      { spacingMs: 0 },
+    ),
+    signal(),
+  );
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0].includes("/name/7439-92-1/"));
+  const generic = await lookupChemical(
+    { name: "Microcystin-LA", subtype: "cyanotoxin", cas: "NR" },
+    createLookup(
+      async (url) => {
+        seen.push(url);
+        return json({}, 404);
+      },
+      { spacingMs: 0 },
+    ),
+    signal(),
+  );
+  assert.equal(generic.casMapping.identity_basis, "reported_name");
+  assert.equal(generic.casMapping.identity_query, "Microcystin-LA");
 });
 
 test("KECO keeps same-CAS physical forms and regulation conditions", async () => {
@@ -406,9 +588,15 @@ test("GHS annotations retain origin and license while vendors remain product ref
   assert.equal(info.vendors[0].product_id, "TEST");
   assert.equal(info.vendors_status, "ok");
   assert.equal(info.eu_status, "notfound");
-  assert.equal(info.eu_regulatory.source_type, "official_consolidated_law_snapshot");
+  assert.equal(
+    info.eu_regulatory.source_type,
+    "official_consolidated_law_snapshot",
+  );
   assert.equal(info.eu_regulatory.is_regulatory_decision, false);
-  assert.equal(info.eu_regulatory.candidate_list.status, "manual_check_required");
+  assert.equal(
+    info.eu_regulatory.candidate_list.status,
+    "manual_check_required",
+  );
   for (const list of Object.values(info.eu_regulatory.lists)) {
     assert.equal(list.status, "notfound");
     assert.match(list.source_url, /^https:\/\/eur-lex\.europa\.eu\//);

@@ -4,13 +4,13 @@
 
 ## 제공 범위
 
-| 자료 | 연결 | 범위 |
-| --- | --- | --- |
-| REACH Annex XIV | EUR-Lex/CELLAR 원문 스냅샷 | 명시적 CAS 53개 행. 신청 마감·sunset date·면제 용도 보존 |
-| REACH Annex XVII | 동일 | 명시적 CAS 1,908개 행. 본표, CMR 부록 1–6, azo 부록 8–9, 농도 부록 12–13 |
-| CLP Annex VI Table 3 | 동일 | 명시적 CAS 3,839개 행. 분류·표시·농도 한계·M-factor·ATE·주석 정의 |
-| 미세플라스틱 Entry 78 | 일반 조항 별도 조회 | 조건 전체와 분해성·용해성 Appendix 15·16. 고분자 CAS로 규제 적용을 판정하지 않음 |
-| ECHA Candidate List | 공식 링크·상태 | 공식 CSV 등 존재 확인. 현재 자동 수집/복제는 하지 않음 |
+| 자료                  | 연결                       | 범위                                                                             |
+| --------------------- | -------------------------- | -------------------------------------------------------------------------------- |
+| REACH Annex XIV       | EUR-Lex/CELLAR 원문 스냅샷 | 명시적 CAS 53개 행. 신청 마감·sunset date·면제 용도 보존                         |
+| REACH Annex XVII      | 동일                       | 명시적 CAS 1,908개 행. 본표, CMR 부록 1–6, azo 부록 8–9, 농도 부록 12–13         |
+| CLP Annex VI Table 3  | 동일                       | 명시적 CAS 3,839개 행. 분류·표시·농도 한계·M-factor·ATE·주석 정의                |
+| 미세플라스틱 Entry 78 | 일반 조항 별도 조회        | 조건 전체와 분해성·용해성 Appendix 15·16. 고분자 CAS로 규제 적용을 판정하지 않음 |
+| ECHA Candidate List   | 공식 링크·상태             | 공식 CSV 등 존재 확인. 현재 자동 수집/복제는 하지 않음                           |
 
 총 5,800개 참조 행, 서로 다른 유효 CAS 4,293개다. 동일 CAS의 물질 형태를 합치지 않는다. 납 7439-92-1의 경우 분말 `<1 mm`와 큰 입자 `≥1 mm` CLP 행을 각각 반환한다. 행 수는 전체 규제 물질 수가 아니다.
 
@@ -18,7 +18,7 @@
 
 ## Candidate List 및 전달받은 ZIP 확인
 
-`/Users/kimminseo/Downloads/수집데이터.zip`의 전체 목록을 확인했다. FAO CSV/ZIP, FishBase/SeaLifeBase Parquet, NCIS 국내 CSV/JSON, 국내 고시 XML이 있으며 **ECHA Candidate List·Annex XIV·Annex XVII·CLP 원본 또는 추출본은 없다**. 따라서 전달자료에서 Candidate List 날짜·출처를 검증하여 재활용할 파일은 발견되지 않았다.
+전달받은 수집자료 ZIP의 전체 목록을 확인했다. FAO CSV/ZIP, FishBase/SeaLifeBase Parquet, NCIS 국내 CSV/JSON, 국내 고시 XML이 있으며 **ECHA Candidate List·Annex XIV·Annex XVII·CLP 원본 또는 추출본은 없다**. 따라서 전달자료에서 Candidate List 날짜·출처를 검증하여 재활용할 파일은 발견되지 않았다.
 
 [Candidate List 공식 페이지](https://echa.europa.eu/candidate-list-table)는 XLS/CSV/XML 내보내기를 제공한다. 갱신 파일을 직접 받는 경로는 해당 페이지에서 검색 필터를 지우고 **Export search results to → CSV/XML**을 선택하는 것이다. 날짜·원본 URL·전체/필터 결과 여부를 함께 보존해야 한다. 그룹과 수화물은 표의 CAS만으로 범위가 닫히지 않는다.
 
@@ -31,13 +31,13 @@
 ## 통합 API
 
 ```js
-import { echaLookup } from './server/providers-echa.mjs';
+import { echaLookup } from "./server/providers-echa.mjs";
 const { data, lookups } = await echaLookup(cas, signal);
 Object.assign(output.enrich[cas], data);
 output.lookups.push(...lookups);
 
 // CAS 미확정 미세플라스틱에도 일반 참고자료로 제시할 수 있다.
-const reference = await echaLookup.generalRule('78', signal);
+const reference = await echaLookup.generalRule("78", signal);
 ```
 
 `data.eu_regulatory.lists` 키는 `reach_annex_xiv`, `reach_annex_xvii`, `clp_annex_vi`다. 각 목록은 `status`, `snapshot_version`, `consolidation_date`, `source_retrieved_at`, `records`를 가진다. 행에는 `fields`, 조건·예외·각주·연결 부록을 포함한 `full_entry_text`, `notes_definitions`, 원문 URL이 있다. 표시할 때 전문을 접는 것은 가능하지만 저장·내보내기에서 자르면 안 된다. `is_regulatory_decision=false`, `requires_manual_review=true`를 유지한다.
@@ -66,20 +66,22 @@ node --test tests/echa.test.mjs tests/eu-reference-updates.test.mjs tests/extern
 
 `.github/workflows/update-eu-reference.yml`은 매주 월요일 04:41 UTC에 확인하도록 설정했다. GitHub Actions의 **Update EU legal reference data → Run workflow**로 즉시 실행할 수도 있다. 이 공개 저장소 `inuin09/FISH`의 `main`과 기본 `ubuntu-latest` runner에서만 실행하며 비공개 저장소·유료 runner에서는 실행하지 않는다. 외부 키나 유료 호스팅은 필요하지 않다. 공식 원문 검증과 회귀 테스트를 통과한 경우 `server/data/echa`만 커밋한다. Render는 이미 배포된 작은 공개 참조파일만 읽으므로 사용자 요청이나 콜드 스타트마다 원문을 다운로드하지 않는다.
 
+2026-12-24 [수동 실행](https://github.com/inuin09/FISH/actions/runs/51514653682)은 성공했으며 원본이 같아 데이터 커밋을 만들지 않았다. 이후 변경된 파일이 커밋되면 Render에 그 커밋을 배포해야 운영 조회가 바뀐다. Render 설정에서 Auto-Deploy `On Commit` 선택을 확인했으며 설정은 변경하지 않았다. 새 푸시의 실제 자동 배포 완료는 별도 검증 전이고, 현재 확인된 운영 배포는 수동 배포한 `99053e5`다. 예약 작업 구성·변경 없음 실행 성공·실제 새 데이터 배포는 구분한다. Candidate List는 이 갱신 작업의 대상이 아니다.
+
 공개 저장소의 표준 GitHub runner 사용이 무료라는 [GitHub 요금 안내](https://docs.github.com/en/billing/concepts/product-billing/github-actions)를 확인했다. 이 워크플로는 유료 artifact·cache 저장을 사용하지 않으며 보고서는 실행 로그와 Step Summary에만 남긴다. 실제 공식 API로 재생성과 재확인을 각각 실행했고, 두 번째에는 `unchanged`로 종료되며 manifest와 압축 인덱스가 바이트 단위로 유지됨을 확인했다.
 
 실행 결과는 `local-data/eu-reference-update.json`과 Actions 실행 로그·Step Summary에 남는다. 선택한 버전, 미래 버전 제외 목록, 확인 시각, 응답 HTTP 상태/유형, 원본 해시를 확인할 수 있다. 접근 제한·타임아웃·원문 구조 변경은 실패 사유와 함께 기록하고 기존 스냅샷을 유지한다. 같은 원본이면 마지막 성공 확인은 Actions 보고서에 남고, manifest의 생성/원본 다운로드 시각은 바꾸지 않는다. GitHub의 예약 실행 지연·비활성화나 공급자 장애 가능성이 있으므로 화면은 “실시간 최신 규제”라고 표시하지 않는다.
 
 날짜는 다음처럼 별도로 보존한다.
 
-| 필드 | 의미 |
-| --- | --- |
-| `consolidation_date` | CELEX·CELLAR 문서 날짜·Formex `START.DATE`가 일치하는 통합본 기준일. 모든 개별 조항의 시행/적용일이라는 뜻은 아님 |
-| `production_date` | Formex `CONSLEG.DATE`, XML 제작일 |
-| `formex_last_modification_date` | Formex `DATE.LAST.MOD`, 문서 메타데이터의 최종 변경일 |
-| `amending_acts[].act_date` | 통합본이 참조하는 개정문·정오표의 문서 날짜 |
-| `amending_acts[].oj_publication_date` | 해당 문서의 Official Journal 발행일 |
-| `version_checked_at` / `source_retrieved_at` | 버전 탐지 시각 / 파일을 가져온 시각 |
+| 필드                                         | 의미                                                                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `consolidation_date`                         | CELEX·CELLAR 문서 날짜·Formex `START.DATE`가 일치하는 통합본 기준일. 모든 개별 조항의 시행/적용일이라는 뜻은 아님 |
+| `production_date`                            | Formex `CONSLEG.DATE`, XML 제작일                                                                                 |
+| `formex_last_modification_date`              | Formex `DATE.LAST.MOD`, 문서 메타데이터의 최종 변경일                                                             |
+| `amending_acts[].act_date`                   | 통합본이 참조하는 개정문·정오표의 문서 날짜                                                                       |
+| `amending_acts[].oj_publication_date`        | 해당 문서의 Official Journal 발행일                                                                               |
+| `version_checked_at` / `source_retrieved_at` | 버전 탐지 시각 / 파일을 가져온 시각                                                                               |
 
 개별 조항의 발효·유예·적용일을 제작일이나 발행일에서 추정하지 않는다. 원문 행의 조건과 해당 개정문을 확인하도록 보존한다. 예를 들어 CLP 2026-07-01 통합본의 제작일은 2026-04-10이고 최종 변경 메타데이터는 2025-09-22로 서로 다르다.
 

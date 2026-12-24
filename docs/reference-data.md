@@ -67,11 +67,13 @@ FAO는 [공식 배포 디렉터리](https://www.fao.org/fishery/static/Data/)의
 
 결과의 `fishbase.freshness`, `fao.freshness`, `lookups[].freshness`에 사용 버전·최신 공개 버전·확인 시각과 `current`, `update_available`, `unverified` 상태를 넣고, 기존 `note`와 조회 기록 설명에도 같은 정보를 표시합니다. 최신 확인 실패를 최신이라는 뜻으로 처리하지 않으며, 사용 가능한 기존 추출·참조 결과는 유지합니다. 현재 버전 번호와 같은 판 내부의 수정 여부는 아래 정기 작업에서 ETag와 수정 시각으로 확인합니다.
 
-`.github/workflows/update-reference-data.yml`은 매일 UTC 03:17(KST 12:17)에 **버전 목록과 원본 HEAD 메타데이터만** 확인합니다. 새 판, 변경된 ETag/수정 시각, 또는 수동 강제 갱신이 있을 때만 원본을 받아 작은 인덱스를 다시 생성하고 테스트한 뒤 **공개 참조 자료 디렉터리만** 커밋합니다. 현재의 Render GitHub 자동 배포 연결은 이 데이터 커밋을 받아 새 참조 자료를 사용합니다. FishBase와 SeaLifeBase, 어획과 양식의 배포 시점이 달라도 각각 최신판을 선택합니다. 다운그레이드, 소스 변경 경합, 원본 스키마 오류, 중복 관측, 메모리 범위 초과 또는 테스트 실패 시 새 자료를 커밋하지 않습니다.
+`.github/workflows/update-reference-data.yml`은 매일 UTC 03:17(KST 12:17)에 **버전 목록과 원본 HEAD 메타데이터만** 확인합니다. 새 판, 변경된 ETag/수정 시각, 또는 수동 강제 갱신이 있을 때만 원본을 받아 작은 인덱스를 다시 생성하고 테스트한 뒤 **공개 참조 자료 디렉터리만** 커밋합니다. 이 데이터 커밋이 Render에 배포되어야 운영 조회에 새 참조 자료가 반영됩니다. Render 설정의 Auto-Deploy `On Commit` 선택은 확인했으며 설정은 변경하지 않았습니다. 새 푸시가 실제 배포됐는지는 실행 커밋을 대조합니다. 새 커밋이 반영되지 않으면 Manual Deploy를 실행하고 `/api/health`의 커밋을 확인합니다. FishBase와 SeaLifeBase, 어획과 양식의 배포 시점이 달라도 각각 최신판을 선택합니다. 다운그레이드, 소스 변경 경합, 원본 스키마 오류, 중복 관측, 메모리 범위 초과 또는 테스트 실패 시 새 자료를 커밋하지 않습니다.
+
+2026-12-24 [수동 실행](https://github.com/inuin09/FISH/actions/runs/51514649717)은 성공했고 원본 변경이 없어 데이터 커밋을 만들지 않았습니다. 변경된 원본을 커밋한 뒤 Render까지 자동 반영되는 전체 경로를 검증한 것은 아닙니다. 당시 운영 서버에는 `99053e5`를 수동 배포했습니다.
 
 GitHub 저장소가 현재 공개임을 확인했습니다. 작업은 공개 저장소의 표준 Ubuntu runner만 허용하며, 비공개 전환·다른 저장소에서는 실행하지 않습니다. 별도 서버·OpenAI 호출·유료 runner·Actions artifact/cache 저장을 사용하지 않습니다. 공개 표준 runner의 무료 조건은 [GitHub 요금 문서](https://docs.github.com/en/billing/concepts/product-billing/github-actions)를 따릅니다.
 
-정기 작업은 GitHub 정책상 저장소 활동이 60일 없으면 중지될 수 있고, 서비스 지연으로 예정 시각보다 늦을 수 있습니다. [GitHub schedule 문서](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)에 따라 Actions 화면에서 다시 활성화하거나 `Run workflow`로 즉시 갱신할 수 있습니다. 최신판 확인은 Render에서 계속 수행하므로 이 경우에도 오래된 자료를 최신이라고 표시하지 않습니다. 일반 Pages 배포 워크플로는 추가하지 않았습니다.
+정기 작업은 GitHub 정책상 저장소 활동이 60일 없으면 중지될 수 있고, 서비스 지연으로 예정 시각보다 늦을 수 있습니다. [GitHub schedule 문서](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)에 따라 Actions 화면에서 다시 활성화하거나 `Run workflow`로 즉시 갱신할 수 있습니다. 새 외부 DB 조회에서는 Render가 위 메타데이터 확인을 수행하므로 배포 인덱스가 뒤처졌으면 그 상태를 표시합니다. 이미 브라우저에 저장된 논문별 사본은 사용자가 다시 조회하기 전에는 바뀌지 않습니다. 일반 Pages 배포 워크플로는 추가하지 않았습니다.
 
 ## 수동 재현과 무료 서버 메모리
 
