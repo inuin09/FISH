@@ -24,6 +24,7 @@ const [
 
 function harness(workspace) {
   // 초기 화면 이벤트/네트워크만 제외하고 실제 카드·내보내기 함수를 실행합니다.
+  const downloads = [];
   const marker = "  /* ---------- 이벤트 ---------- */";
   assert.ok(
     appSource.includes(marker),
@@ -34,7 +35,10 @@ function harness(workspace) {
     URL,
     Blob,
     addEventListener() {},
-    FishRuntime: { load: () => structuredClone(workspace) },
+    FishRuntime: {
+      load: () => structuredClone(workspace),
+      download: async (name, data) => downloads.push({ name, data }),
+    },
     document: {
       createElement() {
         return {
@@ -61,12 +65,13 @@ function harness(workspace) {
   vm.runInContext(sourceAuditSource, context);
   vm.runInContext(
     appSource.slice(0, appSource.indexOf(marker)) +
-      "\n globalThis.__app = {S,hydrate,tables,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc};\n}",
+      "\n globalThis.__app = {S,hydrate,tables,exportCsv,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc};\n}",
     context,
   );
   const app = context.__app;
   app.hydrate(structuredClone(workspace));
   app.S.storageReady = true;
+  app.downloads = downloads;
   return app;
 }
 
@@ -136,6 +141,43 @@ function minimalWorkspace() {
     species: {},
   };
 }
+
+test("Results serialize combined toxicant IDs identically for Excel cells and CSV without changing raw rows", async () => {
+  const workspace = minimalWorkspace();
+  const template = workspace.rows["test-paper"][0];
+  workspace.rows["test-paper"] = [["T1", "T2"], "T1", null, []].map(
+    (id) => ({ ...template, toxicant_id: id }),
+  );
+  const before = JSON.stringify(workspace);
+  const app = harness(workspace);
+  const table = app.tables(allRows(app)).Results;
+  const column = table[0].indexOf("toxicant_id");
+  const expected = ["T1; T2", "T1", "", ""];
+  assert.deepEqual(Array.from(table.slice(1), (row) => row[column]), expected);
+  assert.equal(table[0].length, 64);
+  assert.ok(table.every((row) => row.length === 64));
+  await app.exportCsv();
+  const csv = app.downloads.find((file) => file.name.endsWith(".csv"));
+  assert.ok(csv);
+  const rows = csv.data
+    .replace(/^\uFEFF/, "")
+    .split("\r\n")
+    .map((line) =>
+      Array.from(line.matchAll(/(?:^|,)"((?:[^"]|"")*)"/g), (match) =>
+        match[1].replace(/""/g, '"'),
+      ),
+    );
+  assert.ok(rows.every((row) => row.length === 64));
+  assert.deepEqual(
+    rows.slice(1).map((row) => row[column]),
+    expected,
+  );
+  assert.equal(JSON.stringify(workspace), before);
+  assert.deepEqual(Array.from(app.S.rows["test-paper"][0].toxicant_id), [
+    "T1",
+    "T2",
+  ]);
+});
 
 test("graph export preserves observation evidence and excludes explicitly hidden endpoints", () => {
   const workspace = minimalWorkspace();

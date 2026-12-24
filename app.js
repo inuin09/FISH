@@ -4583,7 +4583,8 @@ ${doc.text}`;
           p.id,
           r.group_id,
           r.section,
-          r.toxicant_id,
+          // 복합노출의 ID 배열도 Excel·CSV에 같은 문자열로 내보냅니다. 원본 행은 보존합니다.
+          J(r.toxicant_id),
           r.organism_id,
           r.scientific_name_reported || sn(r.organism_id),
           r.tissue,
