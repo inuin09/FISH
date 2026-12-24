@@ -223,6 +223,37 @@ test("refusal, incomplete, malformed JSON and wrong root shape never become succ
   }
 });
 
+test("incomplete responses distinguish output limits from filtering and retain billed usage", async () => {
+  for (const [reason, expected] of [
+    ["max_output_tokens", "max_output_tokens"],
+    ["content_filter", "content_filter"],
+    ["unrecognized", "unknown"],
+    [undefined, "unknown"],
+  ]) {
+    await assert.rejects(
+      sampleOpenAI(
+        { prompt: "JSON" },
+        loadConfig(env),
+        async () =>
+          jsonResponse(
+            complete('{"rows":', {
+              status: "incomplete",
+              incomplete_details: { reason },
+            }),
+          ),
+        new AbortController().signal,
+      ),
+      (error) => {
+        assert.equal(error.code, "incomplete_response");
+        assert.equal(error.meta.incomplete_reason, expected);
+        assert.equal(error.meta.response_id, "resp_test");
+        assert.equal(error.meta.usage.total_tokens, 150);
+        return true;
+      },
+    );
+  }
+});
+
 test("upstream errors hide raw body and are not automatically retried", async (t) => {
   let calls = 0;
   const { post } = await start(t, async () => {

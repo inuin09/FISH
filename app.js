@@ -1263,6 +1263,9 @@ Notes:
   polymer_source: commercial/pristine, environmentally collected, mechanically fragmented, weathered, secondary, etc. shape_class: sphere/bead, fragment, fibre, film, pellet, foam, irregular, as described.
   evidence: one quote for each key you did not leave "NR" (join several short quotes with " … " when one sentence covers several keys).
 - One group per distinct exposure design. If that design was run as independent experiments/cohorts, preserve each in experiments with its own durations, sample_size, and pooling_note. Do not conflate pilot sample sizes with the main experiments. Organism sample_size must label its scope. When results pool experiments, keep that pooled group and explain the contributions in experiments. For a review, give one group per toxicant only as a container with all conditions "NA" (details go to the reviewed-study records later).
+- For original research, keep separately measured generations or life-stage cohorts as separate organisms even when scientific_name is identical. State the reported generation and life stage in life_stage, and scope sample_size and tissues to that cohort. Distinguish directly exposed parents from offspring observed after parental exposure; do not merge them into one adult-and-larva record. Do not invent generation labels when the paper does not report or establish them.
+- Separate directly exposed and unexposed observation cohorts into groups linked by a clear label and experiments/source_text. Preserve each group's organism_id. For offspring from exposed parents, label concentrations as parental treatment and record the offspring's own medium/route; never imply direct offspring exposure from a parent's dose. If offspring are also directly exposed, retain both exposure histories with their stated scopes. recovery_period applies only to recovery of the same previously exposed cohort, not automatically to unexposed offspring.
+- Keep acclimation, direct exposure duration, parental exposure duration, recovery interval and age at sampling distinct. Put acclimation in other_conditions; label the role of every duration in experiments and keep sampling age explicitly separate from exposure time. Do not put an unlabelled acclimation period or an offspring's age into the group's exposure durations. Use NR for an unreported duration rather than borrowing another cohort's value.
 - cas/formula/mw: only copy values explicitly stated in this paper with source "paper". Otherwise use "NR" and source "unreported". Never use prior knowledge or external sources.
 - taxonomy/common_name/common_name_ko: only from the paper if given, otherwise "NR" with taxonomy_source "unreported". For a review list every organism species named with a toxic result (scientific names as printed).
 - methods_pages: PDF page numbers covering abstract and experimental methods, used as context for later extraction.
@@ -1312,6 +1315,46 @@ ${doc.text}`;
       );
     return out[field];
   }
+  // 출력 한도 복구 시 문맥은 유지하고, 각 작업이 내보낼 원문 쪽만 나눕니다.
+  function outputScope(sec) {
+    return sec.output_pages?.length
+      ? `\nOUTPUT SCOPE: This is a page-partitioned recovery task. Emit records ONLY when their primary source_page is one of [${sec.output_pages.join(", ")}]. Other supplied pages remain context for methods, headers, legends and interpretation, not additional output. Cover every relevant finding in the assigned pages. For numeric table/figure readings use the page containing the actual cell/point; for narrative findings use the first substantive report within this subsection. Do not duplicate a finding merely repeated in a caption or Discussion. Every emitted record, including studies and analyses, MUST have its primary source_page. Do not change a source_page to fit the assignment. Return empty arrays when this partition has no eligible records.\n`
+      : "";
+  }
+  function checkOutputScope(rows, sec) {
+    if (!sec.output_pages?.length) return rows;
+    const pages = new Set(sec.output_pages);
+    if (rows.some((row) => !pages.has(Number(row.source_page))))
+      throw new Error(
+        "분할 구간 밖이거나 페이지 근거가 없는 결과가 있어 이 구간을 저장하지 않았습니다.",
+      );
+    return rows;
+  }
+  function linkReviewRow(row, studies) {
+    const refs = String(row.ref || "")
+      .split(/;\s*/)
+      .map(refKey)
+      .filter(Boolean);
+    const linked = studies.filter(
+      (study) =>
+        study.section === row.section &&
+        refs.includes(refKey(study.ref)) &&
+        ["toxicant_name", "scientific_name_reported"].every(
+          (key) =>
+            !study[key] ||
+            !row[key] ||
+            /^(NR|NA)$/i.test(study[key]) ||
+            /^(NR|NA)$/i.test(row[key]) ||
+            nameKey(study[key]) === nameKey(row[key]),
+        ),
+    );
+    row.study_ids = linked.map((study) => study.id);
+    row.verification_status = "미검증";
+    if (!row.ref && row.evidence_type === "Secondary evidence")
+      row.evidence_type = "Synthesized evidence";
+    if (refs.length > 1 || (refs.length && linked.length !== 1))
+      row.link_status = "unclear";
+  }
   const resultRowTemplate = {
     group_id: "G1",
     toxicant_id: "T1",
@@ -1326,7 +1369,7 @@ ${doc.text}`;
     duration_value: "",
     duration_unit: "",
     duration_text: "as written",
-    phase: "exposure|recovery",
+    phase: "exposure|recovery|parental_exposure|observation|NR",
     mean: "",
     sd: "",
     se: "",
@@ -1343,17 +1386,31 @@ ${doc.text}`;
     ...FishStatistics.rowSchema,
   };
   function promptSection(doc, ov, sec, withImg) {
+    // 동일 종의 부모·자손과 순치·노출·관찰 기간을 구분한 문맥을 절별 추출에도 전달합니다.
     const ctx = {
       toxicants: ov.toxicants.map((t) => ({ id: t.id, name: t.name })),
       organisms: ov.organisms.map((o) => ({
         id: o.id,
         name: o.scientific_name,
+        life_stage: o.life_stage,
+        larvae: o.larvae,
+        sample_size: o.sample_size,
+        tissues: o.tissues,
       })),
       groups: ov.groups.map((g) => ({
         id: g.id,
         label: g.label,
+        organism_id: g.organism_id,
+        toxicant_ids: g.toxicant_ids,
+        route: g.route,
+        regime: g.regime,
+        medium: g.medium,
         concentrations: g.concentrations,
         durations: g.durations,
+        control: g.control,
+        recovery_period: g.recovery_period,
+        other_conditions: g.other_conditions,
+        experiments: g.experiments,
       })),
       figures: ov.figures,
       tables: ov.tables,
@@ -1362,7 +1419,9 @@ ${doc.text}`;
 
 Already identified: ${JSON.stringify(ctx)}
 Target: results subsection ${sec.id} "${sec.title}" (figures: ${(sec.figures || []).join(", ") || "none"}; tables: ${(sec.tables || []).join(", ") || "none"}).
-Use the Methods for units and conditions. ${sec.part === "text" ? "Extract narrative findings and figure evidence only; cited table cells are handled by separate tasks." : sec.part === "table" ? `Extract values only from ${sec.target_table}, associated with this subsection.` : "Extract results only for this subsection, including values in the tables it cites."}`;
+Use the Methods for units and conditions. ${sec.part === "text" ? "Extract narrative findings and figure evidence only; cited table cells are handled by separate tasks." : sec.part === "table" ? `Extract values only from ${sec.target_table}, associated with this subsection.` : "Extract results only for this subsection, including values in the tables it cites."}
+${outputScope(sec)}
+Keep the measured generation/life-stage cohort and its own exposure history attached to each finding. Use the corresponding organism_id and group_id; an offspring outcome is not automatically a directly exposed parental outcome. Preserve the context above, including clean-medium observation, rather than copying an unlabelled group duration.`;
     if (sec.kind === "integrated" || sec.kind === "prediction")
       return `${head}
 Return {"analyses":[{"group_id":"G1","group":"Integrated|Prediction","method":"PCA|IBR|Heatmap|Correlation|Clustering|MLR|Random forest|XGBoost|Decision tree|SVM|ANN|GBM|k-NN|PLS|Logistic regression|QSAR|SSD|Other","title":"","variables":"","key_findings":["(Korean)"],"values":[{"label":"","value":""}],"figure_table":"","source_page":1,"source_line":null,"source_text":""}]}
@@ -1371,10 +1430,13 @@ Return {"analyses":[{"group_id":"G1","group":"Integrated|Prediction","method":"P
 ARTICLE TEXT:
 ${doc.text}`;
     return `${head}
-Return compact JSON {"columns":["endpoint","mean","se",...],"rows":[["RBC",230.5,14.3,...],...]}. Allowed columns and meanings: ${JSON.stringify(resultRowTemplate)}.
+Return compact JSON {"evidence":[{"id":"E1","source_page":1,"source_text":"verbatim shared quote","figure_table":"Fig. 1","evidence_sources":[]}],"columns":["endpoint","mean","se","evidence_id",...],"rows":[["RBC",230.5,14.3,"E1",...],...]}. Allowed columns and meanings: ${JSON.stringify(resultRowTemplate)}. The additional transport-only column evidence_id references one entry in evidence.
 Use only columns needed by this task. List each column name once. Each row MUST have exactly the same number of values in the same column order; use null for a missing cell. Nested evidence arrays/objects are cells. Do not repeat field names in each row. Preserve all reported values, controls, source locations and statistic types.
+- Reduce repetition, never coverage: put a shared source quote/caption and its evidence_sources in evidence once, and reference it with evidence_id in every applicable row. Shared entries may contain only id, source_text, source_page, source_line, figure_table, value_source, evidence_sources, missing_reason, graph_uncertainty, graph_details. Do not put result numbers, treatment identities, n, significance or statistic types in shared fields. Each row keeps its own numbers and comparison-specific evidence. Only reuse evidence when it truly supports every referenced row; distinct or conflicting claims need distinct entries. Shared fields are expanded into each row before saving; any explicit row field, even null, overrides the shared field, so OMIT a column entirely when it is shared for all rows. Keep quotes short (maximum 300 characters). Omit unused columns and do not repeat all-empty statistic fields.
 ${sec.part === "table" ? `This task covers ONLY ${sec.target_table}. Extract all its endpoint × treatment × time cells; exclude other tables and textual summary rows.` : sec.part === "text" ? "This task covers narrative findings and figure evidence, including graph values when graph reading is requested below. Referenced table cells have separate tasks: do not transcribe their numeric cells here." : ""}
-- One row per endpoint x tissue x concentration x duration reported in this subsection. Preserve controls and distinct experiments; do not merge independent cohorts or infer n from a different experiment. Identify pooled samples explicitly in source_text.
+- One row per endpoint x measured cohort/generation x tissue x concentration x duration reported in this subsection. Preserve controls and distinct experiments; do not merge independent cohorts or infer n from a different experiment. Identify pooled samples explicitly in source_text.
+- For an offspring result after parental exposure, concentration_text must label the parental treatment and duration_text must distinguish parental exposure time from offspring age at sampling and any own exposure/recovery. Keep duration_value/duration_unit and concentration_value/concentration_unit empty when no single directly applied exposure belongs to the measured cohort; never copy the parent's numeric dose or duration into those fields. Use phase parental_exposure for an offspring outcome of parental treatment without direct offspring dosing, observation for an otherwise unexposed observation cohort, exposure for direct dosing, recovery only for the same cohort after its own exposure, and NR when the phase is unclear. Preserve simultaneous parental and offspring exposure histories explicitly; never label directly exposed offspring as unexposed.
+- Acclimation time, age (including hpf/dpf) and exposure duration are different roles. Do not collapse them into an unlabelled duration list. Preserve the source wording and units with role labels in duration_text/source_text instead of converting age into a dose duration or guessing missing time.
 - Attached page images may contain tables as well as figures. Use table images to resolve OCR/font corruption of ±, exponents and significance letters; never split a malformed numeric text by guessing. Copy reported table statistics exactly, keeping mean, median, SD and SE separate. A fold change or percentage is a comparison value, never a sample mean.
 - Toxicokinetic / toxicodynamic metrics use statistic_type "estimate", value and value_unit, unless the source explicitly reports a mean.
 - ${withImg ? ($("figs").checked ? "Inspect figures for statistic definitions and significance. Dedicated figure extraction IS enabled: point-by-point numeric readings go into Graph readings separately. Keep Results focused on reported text/table values and endpoint findings; do not duplicate all plot points." : "Dedicated figure extraction is disabled. Read graph values in these Results rows where legible, using median/quartiles for boxplots and mean only when explicitly defined. Mark value_source graph_estimate and record uncertainty. Leave unreadable values empty.") : 'If a value appears only in a figure, leave its numeric fields empty and record the textual response/significance with missing_reason "그래프로만 제시".'}
@@ -1385,13 +1447,70 @@ ARTICLE TEXT:
 ${doc.text}`;
   }
   /* ---------- 리뷰논문 전용 추출 (12.09 개선사항 7, 4차 문의 48~50) ---------- */
+  const REVIEW_STUDY_COLUMNS = [
+    "ref",
+    "toxicant_name",
+    "cas_number",
+    "organism_name",
+    "scientific_name_reported",
+    "exposure_concentration",
+    "concentration_unit",
+    "exposure_duration",
+    "exposure_route",
+    "exposure_medium",
+    "temperature",
+    "salinity",
+    "ph",
+    "dissolved_oxygen",
+    "target_tissue",
+    "polymer_type",
+    "particle_size",
+    "particle_shape",
+    "source_page",
+    "source_line",
+    "source_text",
+  ];
+  const REVIEW_RESULT_COLUMNS = [
+    "ref",
+    "toxicant_name",
+    "scientific_name_reported",
+    "tissue",
+    "endpoint_category",
+    "endpoint",
+    "endpoint_std",
+    "concentration_text",
+    "duration_text",
+    "response",
+    "quantitative_result",
+    "toxicity_mechanism",
+    "evidence_type",
+    "link_status",
+    "source_page",
+    "source_line",
+    "source_text",
+  ];
+  function reviewRecords(out, field) {
+    const columnField = field === "studies" ? "study_columns" : "columns";
+    return FishExtraction.resultRows(
+      {
+        rows: requireArray(out, field),
+        ...(Object.hasOwn(out, columnField)
+          ? { columns: out[columnField] }
+          : {}),
+        ...(Object.hasOwn(out, "evidence") ? { evidence: out.evidence } : {}),
+      },
+      field === "studies" ? REVIEW_STUDY_COLUMNS : REVIEW_RESULT_COLUMNS,
+    );
+  }
   function promptReviewSection(doc, ov, sec) {
     return `${rules(doc)}
 
 This article is a ${ov.publication.paper_type}. Toxicants already identified: ${JSON.stringify(ov.toxicants.map((t) => ({ id: t.id, name: t.name })))}.
 Target: body section ${sec.id} "${sec.title}" (tables: ${(sec.tables || []).join(", ") || "none"}). Extract the cited studies it reports, from its text and tables.
+${outputScope(sec)}
 Return {"studies":[{"ref":"citation exactly as printed, e.g. \\"23\\" or \\"Kim et al., 2015\\"","toxicant_name":"","cas_number":"","organism_name":"","scientific_name_reported":"","exposure_concentration":"","concentration_unit":"","exposure_duration":"","exposure_route":"","exposure_medium":"","temperature":"","salinity":"","ph":"","dissolved_oxygen":"","target_tissue":"","polymer_type":"","particle_size":"","particle_shape":"","source_page":1,"source_line":null,"source_text":""}],
  "rows":[{"ref":"same ref as the study, several refs joined by \\"; \\" if they cannot be separated, \\"\\" for the review authors' own synthesis","toxicant_name":"","scientific_name_reported":"","tissue":"","endpoint_category":"${CATS.join("|")}","endpoint":"as written","endpoint_std":"Full name (Abbreviation)","concentration_text":"","duration_text":"","response":"Increase|Decrease|No change|Not reported","quantitative_result":"as printed","toxicity_mechanism":"","evidence_type":"Secondary evidence|Synthesized evidence|Meta-analytic evidence|Hypothesized mechanism","link_status":"clear|unclear","source_page":1,"source_line":null,"source_text":""}]}
+- OUTPUT FORMAT: The object examples above define field meanings. Return compact JSON instead: {"evidence":[{"id":"E1","source_page":3,"source_text":"short shared quote"}],"study_columns":["ref","toxicant_name","evidence_id"],"studies":[["Smith et al., 2020","substance","E1"]],"columns":["ref","endpoint","quantitative_result","evidence_id"],"rows":[["Smith et al., 2020","endpoint","as printed","E1"]]}. Select all needed columns from the field definitions; evidence_id is an additional transport-only column. Each row must match its own columns length exactly, with null for a missing cell. Do not repeat field names in every record. Shared evidence may contain only id, source_page, source_line, source_text; use separate entries for distinct claims, or keep row-specific quotes directly. Explicit row values, including null, override shared fields. Omit unused columns and keep each quote under 300 characters. Reduce repetition without omitting cited studies or their findings.
 Rules:
 - One study record per cited study x toxicant x organism x exposure condition. Never merge different cited studies, never mix their conditions and results, and never make a record for the review as a whole.
 - Scope: studies listed in this section's tables, plus studies whose toxic result is stated specifically in the text (organism, endpoint or value). Skip citations used only as background.
@@ -1539,7 +1658,7 @@ ${doc.text}`;
       retryFailed && old
         ? FishExtraction.retryPlan(old, S.rows[again] || [])
         : null;
-    if (retryFailed && (!retry?.tasks.length || isRev(old))) return;
+    if (retryFailed && !retry?.canRetry) return;
 
     S.busy = true;
     setExtractionStatus("running");
@@ -1550,7 +1669,9 @@ ${doc.text}`;
       sig = S.ctl.signal;
     const started = new Date().toISOString();
     let fingerprint = "",
-      checkpointSaved = false;
+      checkpointSaved = false,
+      extractionSaved = false,
+      persistProgress = null;
     const st = [
       { t: "PDF 읽기" },
       { t: "논문 개요·유형·물질 분류·생물·조건 추출" },
@@ -1686,8 +1807,13 @@ ${doc.text}`;
             )
           : [],
         failedTasks = [],
-        studies = [];
-      let findings = null;
+        studies = retry ? structuredClone(retry.retainedStudies || []) : [];
+      let nextStudyId = studies.reduce(
+        (max, s) =>
+          Math.max(max, Number(/^S(\d+)$/.exec(s.id || "")?.[1]) || 0),
+        0,
+      );
+      let findings = retry ? structuredClone(old.findings || null) : null;
       const sectionList = review
         ? ov.review_sections.length
           ? ov.review_sections
@@ -1708,32 +1834,143 @@ ${doc.text}`;
       );
       const limits = withImg ? await sample.limits().catch(() => null) : null;
       const completedTasks = new Set();
+      const recoveryHistory = [];
       const currentRun = () => ({
         started_at: started,
-        prompt_version: "fish-openai-v5",
+        prompt_version: "fish-openai-v6",
         context_mode: $("focused").checked ? "focused-pages" : "full-text",
         graph_reading: !!images_used(withImg, limits),
         statistics_version: FishStatistics.VERSION,
         tasks: secs.map((task) => task.task_id),
+        section_tasks: structuredClone(secs),
+        recovery_history: structuredClone(recoveryHistory),
         completed_tasks: [...completedTasks],
         api_calls: structuredClone(sample.calls),
       });
-      // 한 작업이 끝날 때마다 저장하므로 이후 취소·제한 응답에도 성공한 유료 작업을 보존합니다.
-      const checkpointRetry = async () => {
-        if (!retry) return;
+      const pub = ov.publication;
+      let id = again;
+      if (!id) {
+        id = slug(normDoi(pub.doi || doc.doi) || pub.title || S.file.name);
+        while (S.papers.some((p) => p.id === id)) id += "-2";
+      }
+      const makeSummary = () => ({
+        title: pub.title || doc.guessTitle,
+        doi: normDoi(pub.doi || doc.doi),
+        year: pub.year || "",
+        journal: pub.journal || "",
+        paper_type: pub.paper_type,
+        toxicants: ov.toxicants.map((t) => t.name).join(", "),
+        tox: ov.toxicants.map((t) => {
+          const c = toxCat(t);
+          return {
+            name: t.name,
+            cas: t.cas || "",
+            cas_source: t.cas_source || "",
+            category: c.cat,
+            subcategory: c.sub,
+            extra: c.extra.map(
+              (e) => e.category + (e.subcategory ? " > " + e.subcategory : ""),
+            ),
+          };
+        }),
+        cas: ov.toxicants
+          .map((t) => t.cas)
+          .filter((c) => c && c !== "NR" && c !== "NA"),
+        organisms: ov.organisms.map((o) => o.scientific_name).join(", "),
+        sci: ov.organisms.map((o) => o.scientific_name).filter(Boolean),
+        cited_dois: [
+          ...new Set(studies.map((s) => s.reference_doi).filter(Boolean)),
+        ],
+        nrows: rows.length,
+        saved: again && prev ? prev.saved : today(),
+      });
+      const makeMeta = (failedSections, failedTaskIds) =>
+        retry
+          ? FishExtraction.retryMetadata(
+              old.meta,
+              currentRun(),
+              failedSections,
+              failedTaskIds,
+            )
+          : {
+              provider: "openai",
+              prompt_version: "fish-openai-v6",
+              statistics_version: FishStatistics.VERSION,
+              figure_version: FishFigures.VERSION,
+              file_sha256: fingerprint,
+              started_at: started,
+              context_mode: $("focused").checked
+                ? "focused-pages"
+                : "full-text",
+              status: failedSections.length ? "partial" : "complete",
+              api_calls: FishExtraction.callsForRun(
+                structuredClone(sample.calls),
+                currentRun(),
+              ),
+              file_name: S.file.name,
+              pages: doc.pages.length,
+              line_numbers: doc.lineNumbers,
+              graph_reading: !!images_used(withImg, limits),
+              overview_image_pages: overviewImagePages,
+              source_audit_version: FishSourceAudit.version,
+              extraction_options: {
+                focused_pages: $("focused").checked,
+                graph_reading: $("graph").checked,
+                figure_table: $("figs").checked,
+                external_db: $("external").checked,
+              },
+              extracted: today(),
+              failed_sections: [...new Set(failedSections)],
+              failed_tasks: [...new Set(failedTaskIds)],
+              section_tasks: structuredClone(secs),
+              recovery_history: structuredClone(recoveryHistory),
+            };
+      let ft = {};
+      // 아직 실행하지 않은 후속 단계도 체크포인트에 남겨 완료로 오인되지 않게 합니다.
+      if (review) {
+        if (
+          (secs.length || retry?.pendingReviewReferences) &&
+          !failed.includes("references")
+        )
+          failed.push("references");
+        if (
+          (!retry || !findings || retry?.pendingReviewFindings) &&
+          !failed.includes("findings")
+        )
+          failed.push("findings");
+      }
+      if (
+        !retryFailed &&
+        $("figs").checked &&
+        !failed.includes("figures_tables")
+      )
+        failed.push("figures_tables");
+      // 최초 추출도 개요 이후부터 저장합니다. 중단 후 성공한 유료 작업을 다시 호출하지 않습니다.
+      const checkpointProgress = async () => {
+        // 전체 재추출은 새 작업 하나가 성공하기 전까지 기존 결과를 보존합니다.
+        if (again && !retry && completedTasks.size === 0) return;
         const pending = secs.filter(
           (task) => !completedTasks.has(task.task_id),
         );
         const remainingSections = [
           ...failed.filter((id) => !secs.some((task) => task.id === id)),
           ...pending.map((task) => task.id),
+          ...(review && studies.some((s) => s.reference_status === "pending")
+            ? ["references"]
+            : []),
         ];
         const snapshot = {
-          ...old,
+          ...(retry ? old : ov),
+          ...structuredClone(ft),
           analyses: structuredClone(analyses),
-          meta: FishExtraction.retryMetadata(
-            old.meta,
-            currentRun(),
+          ...(review
+            ? {
+                review_structure: true,
+                reviewed_studies: structuredClone(studies),
+                findings: structuredClone(findings),
+              }
+            : {}),
+          meta: makeMeta(
             remainingSections,
             pending.map((task) => task.task_id),
           ),
@@ -1743,13 +1980,16 @@ ${doc.text}`;
           pages: doc.pages,
         });
         await savePaper(
-          again,
-          { ...prev, nrows: rows.length },
+          id,
+          retry ? { ...prev, nrows: rows.length } : makeSummary(),
           snapshot,
           structuredClone(rows),
         );
         checkpointSaved = true;
+        if (!S.sel) S.sel = id;
       };
+      persistProgress = checkpointProgress;
+      await checkpointProgress();
       let i = 0;
       const work = async () => {
         while (i < secs.length) {
@@ -1763,22 +2003,40 @@ ${doc.text}`;
                 promptReviewSection(sectionDocument(doc, ov, sec), ov, sec),
                 { signal: sig, modelTier: "default" },
               );
-              requireArray(out, "studies").forEach((s) =>
-                studies.push({ ...s, section: `${sec.id} ${sec.title}` }),
-              );
-              requireArray(out, "rows").forEach((r) =>
-                rows.push(
-                  FishStatistics.normalizeRow(
-                    {
-                      ...r,
-                      section: `${sec.id} ${sec.title}`,
-                      extraction_task: sec.task_id,
-                      extraction_prompt_version: "fish-openai-v5",
-                    },
-                    { graphRequested: withImg },
-                  ),
+              const sectionStudies = checkOutputScope(
+                reviewRecords(out, "studies"),
+                sec,
+              ).map((s, n) => ({
+                ...s,
+                id: "S" + (nextStudyId + n + 1),
+                section: `${sec.id} ${sec.title}`,
+                extraction_task: sec.task_id,
+                verification_status: "미검증",
+                reference_status: s.ref ? "pending" : "not_applicable",
+              }));
+              const sectionRows = checkOutputScope(
+                reviewRecords(out, "rows"),
+                sec,
+              ).map((r) =>
+                FishStatistics.normalizeRow(
+                  {
+                    ...r,
+                    section: `${sec.id} ${sec.title}`,
+                    extraction_task: sec.task_id,
+                    extraction_prompt_version: "fish-openai-v6",
+                  },
+                  { graphRequested: withImg },
                 ),
               );
+              // 다른 출력 쪽에 이미 저장된 같은 절의 연구도 새 행의 연결 후보입니다.
+              // 기존 행의 ID·사람 검증 상태는 다시 계산하지 않습니다.
+              sectionRows.forEach((row) =>
+                linkReviewRow(row, [...studies, ...sectionStudies]),
+              );
+              // 숫자·근거·인용 연결을 모두 검증한 뒤 한 번에 반영합니다.
+              nextStudyId += sectionStudies.length;
+              studies.push(...sectionStudies);
+              rows.push(...sectionRows);
             } else {
               let images;
               if (withImg && limits?.images && sec.kind === "endpoint") {
@@ -1816,28 +2074,34 @@ ${doc.text}`;
                 },
               );
               if (sec.kind === "integrated" || sec.kind === "prediction")
-                requireArray(out, "analyses").forEach((a) =>
-                  analyses.push({
-                    ...a,
-                    group:
-                      a.group ||
-                      (sec.kind === "prediction" ? "Prediction" : "Integrated"),
-                    section: `${sec.id} ${sec.title}`,
-                    extraction_task: sec.task_id,
-                    extraction_prompt_version: "fish-openai-v5",
-                  }),
+                checkOutputScope(requireArray(out, "analyses"), sec).forEach(
+                  (a) =>
+                    analyses.push({
+                      ...a,
+                      group:
+                        a.group ||
+                        (sec.kind === "prediction"
+                          ? "Prediction"
+                          : "Integrated"),
+                      section: `${sec.id} ${sec.title}`,
+                      extraction_task: sec.task_id,
+                      extraction_prompt_version: "fish-openai-v6",
+                    }),
                 );
               else
-                FishExtraction.resultRows(
-                  out,
-                  Object.keys(resultRowTemplate),
+                checkOutputScope(
+                  FishExtraction.resultRows(
+                    out,
+                    Object.keys(resultRowTemplate),
+                  ),
+                  sec,
                 ).forEach((r) =>
                   rows.push(
                     FishStatistics.normalizeRow(
                       {
                         ...r,
                         extraction_task: sec.task_id,
-                        extraction_prompt_version: "fish-openai-v5",
+                        extraction_prompt_version: "fish-openai-v6",
                         extracted_at: started,
                         graph_reading_requested: withImg,
                         evidence_type: "Primary evidence",
@@ -1857,85 +2121,157 @@ ${doc.text}`;
               e?.code === "not_granted" ||
               e?.code === "rate_limited"
             ) {
-              await checkpointRetry();
+              await checkpointProgress();
               throw e;
+            }
+            const children =
+              e?.code === "incomplete_response" &&
+              e?.meta?.incomplete_reason === "max_output_tokens"
+                ? FishExtraction.splitTask(sec, ov, doc.pages.length)
+                : [];
+            if (children.length) {
+              // 무한 재시도 없이 최대 2단계로 분할합니다. 실패 호출 비용도 sample.calls에 남습니다.
+              recoveryHistory.push({
+                task_id: sec.task_id,
+                section_id: sec.id,
+                reason: "incomplete_response",
+                at: new Date().toISOString(),
+                incomplete_reason: e.meta.incomplete_reason,
+                children: children.map((child) => child.task_id),
+                output_pages: children.map((child) => child.output_pages),
+              });
+              secs.splice(k, 1, ...children);
+              st.splice(
+                si,
+                1,
+                ...children.map((child) => ({
+                  t: `${child.id} ${child.title} · 출력 한도 복구 p.${child.output_pages.join(", ")}`,
+                })),
+              );
+              i = k;
+              step(st, si, "run");
+              await checkpointProgress();
+              continue;
             }
             if (!failed.includes(sec.id)) failed.push(sec.id);
             failedTasks.push(sec.task_id);
             step(st, si, "err", `${sec.id} ${sec.title} — ${errMsg(e)}`);
           }
-          await checkpointRetry();
+          await checkpointProgress();
         }
       };
       await work(); // 비용과 중지 동작을 예측하기 쉽도록 순차 처리합니다.
       if (review) {
         /* 인용 연구 ID 부여 → 참고문헌에서 저자·연도·제목·DOI 채우기 → 종합 결과 */
-        const keys = [...new Set(studies.map((s) => s.ref).filter(Boolean))];
+        const pendingStudies = studies.filter(
+          (study) =>
+            study.reference_status === "pending" ||
+            (failed.includes("references") &&
+              study.ref &&
+              !study.reference_title &&
+              !study.reference_doi),
+        );
+        const knownReferences = new Map(
+          studies
+            .filter((study) => study.reference_title || study.reference_doi)
+            .map((study) => [
+              refKey(study.ref),
+              {
+                authors: study.reference_authors,
+                year: study.reference_year,
+                title: study.reference_title,
+                journal: study.reference_journal,
+                doi: study.reference_doi,
+              },
+            ]),
+        );
+        const applyReference = (study, reference) =>
+          Object.assign(study, {
+            reference_authors: reference?.authors || "",
+            reference_year: reference?.year || "",
+            reference_title: reference?.title || "",
+            reference_journal: reference?.journal || "",
+            reference_doi: normDoi(reference?.doi || ""),
+            reference_status: reference ? "matched" : "notfound",
+          });
+        for (const study of pendingStudies) {
+          const known = knownReferences.get(refKey(study.ref));
+          if (known) applyReference(study, known);
+        }
+        const keys = [
+          ...new Set(
+            pendingStudies
+              .filter(
+                (study) =>
+                  study.reference_status === "pending" ||
+                  !study.reference_status,
+              )
+              .map((study) => study.ref)
+              .filter(Boolean),
+          ),
+        ];
         const ri = st.length;
         st.push({ t: `인용 연구 ${keys.length}편 참고문헌 대조` });
         step(st, ri, "run");
-        const bib = {};
         try {
           for (let a = 0; a < keys.length; a += 40) {
-            const o = await sample.json(
-              promptRefs(doc, keys.slice(a, a + 40)),
-              { signal: sig, modelTier: "default" },
+            const chunk = keys.slice(a, a + 40);
+            const result = await sample.json(promptRefs(doc, chunk), {
+              signal: sig,
+              modelTier: "default",
+            });
+            const records = requireArray(result, "refs");
+            const returned = new Map(
+              records.map((reference) => [refKey(reference.ref), reference]),
             );
-            for (const r of o.refs || []) bib[refKey(r.ref)] = r;
+            const requested = new Set(chunk.map(refKey));
+            for (const study of pendingStudies)
+              if (requested.has(refKey(study.ref)))
+                applyReference(study, returned.get(refKey(study.ref)));
+            await checkpointProgress();
           }
+          for (let f = failed.length - 1; f >= 0; f--)
+            if (failed[f] === "references") failed.splice(f, 1);
           step(st, ri, "done");
-        } catch (e) {
-          if (e?.code === "cancelled") throw e;
-          failed.push("references");
-          step(st, ri, "err", "참고문헌 대조 — " + errMsg(e));
+          await checkpointProgress();
+        } catch (error) {
+          if (!failed.includes("references")) failed.push("references");
+          await checkpointProgress();
+          if (
+            sig.aborted ||
+            ["cancelled", "rate_limited", "not_granted"].includes(error?.code)
+          )
+            throw error;
+          step(st, ri, "err", "참고문헌 대조 — " + errMsg(error));
         }
-        const ids = {};
-        studies.forEach((s, n) => {
-          s.id = "S" + (n + 1);
-          const b = bib[refKey(s.ref)] || {};
-          Object.assign(s, {
-            reference_authors: b.authors || "",
-            reference_year: b.year || "",
-            reference_title: b.title || "",
-            reference_journal: b.journal || "",
-            reference_doi: normDoi(b.doi || ""),
-            verification_status: "미검증",
-          });
-          (ids[refKey(s.ref)] = ids[refKey(s.ref)] || []).push(s.id);
-        });
-        rows.forEach((r) => {
-          const ks = String(r.ref || "")
-            .split(/;\s*/)
-            .map(refKey)
-            .filter(Boolean);
-          r.study_ids = ks.flatMap((k) => ids[k] || []);
-          r.verification_status = "미검증";
-          if (!r.ref)
-            r.evidence_type =
-              r.evidence_type === "Secondary evidence"
-                ? "Synthesized evidence"
-                : r.evidence_type;
-          if (ks.length > 1) r.link_status = "unclear";
-        });
         const fi = st.length;
         st.push({ t: "Integrated findings (11개 항목)" });
         step(st, fi, "run");
         try {
-          findings =
-            (
-              await sample.json(promptFindings(doc, ov), {
-                signal: sig,
-                modelTier: "default",
-              })
-            ).findings || {};
+          if (!retry || !findings || failed.includes("findings"))
+            findings =
+              (
+                await sample.json(promptFindings(doc, ov), {
+                  signal: sig,
+                  modelTier: "default",
+                })
+              ).findings || {};
+          for (let f = failed.length - 1; f >= 0; f--)
+            if (failed[f] === "findings") failed.splice(f, 1);
           step(st, fi, "done");
+          await checkpointProgress();
         } catch (e) {
-          if (e?.code === "cancelled") throw e;
-          failed.push("findings");
+          if (!failed.includes("findings")) failed.push("findings");
+          await checkpointProgress();
+          if (
+            sig.aborted ||
+            ["cancelled", "rate_limited", "not_granted"].includes(e?.code)
+          )
+            throw e;
           step(st, fi, "err", "Integrated findings — " + errMsg(e));
         }
       }
-      const ft =
+      ft =
         !retryFailed && $("figs").checked
           ? await figTables(
               sample,
@@ -1947,53 +2283,16 @@ ${doc.text}`;
               ov.publication.graphical_abstract,
             )
           : {};
+      if (!retryFailed) {
+        for (let f = failed.length - 1; f >= 0; f--)
+          if (failed[f] === "figures_tables") failed.splice(f, 1);
+      }
       if (
         (ft.tabledata || []).some((t) => t.error) ||
         (ft.figimgs || []).some((f) => /처리 실패/.test(f.reason))
       )
         failed.push("figures_tables");
-      const pub = ov.publication;
-      let id = again;
-      if (!id) {
-        id = slug(normDoi(pub.doi || doc.doi) || pub.title || S.file.name);
-        while (S.papers.some((p) => p.id === id)) id += "-2";
-      }
-      const meta = retry
-        ? FishExtraction.retryMetadata(
-            old.meta,
-            currentRun(),
-            failed,
-            failedTasks,
-          )
-        : {
-            provider: "openai",
-            prompt_version: "fish-openai-v5",
-            statistics_version: FishStatistics.VERSION,
-            figure_version: FishFigures.VERSION,
-            file_sha256: fingerprint,
-            started_at: started,
-            context_mode: $("focused").checked ? "focused-pages" : "full-text",
-            status: failed.length ? "partial" : "complete",
-            api_calls: FishExtraction.callsForRun(
-              structuredClone(sample.calls),
-              currentRun(),
-            ),
-            file_name: S.file.name,
-            pages: doc.pages.length,
-            line_numbers: doc.lineNumbers,
-            graph_reading: !!images_used(withImg, limits),
-            overview_image_pages: overviewImagePages,
-            source_audit_version: FishSourceAudit.version,
-            extraction_options: {
-              focused_pages: $("focused").checked,
-              graph_reading: $("graph").checked,
-              figure_table: $("figs").checked,
-              external_db: $("external").checked,
-            },
-            extracted: today(),
-            failed_sections: failed,
-            failed_tasks: failedTasks,
-          };
+      const meta = makeMeta(failed, failedTasks);
       const data = {
         ...ov,
         analyses,
@@ -2007,40 +2306,11 @@ ${doc.text}`;
         rows,
         pages: doc.pages,
       });
-      const summary = {
-        title: pub.title || doc.guessTitle,
-        doi: normDoi(pub.doi || doc.doi),
-        year: pub.year || "",
-        journal: pub.journal || "",
-        paper_type: pub.paper_type,
-        toxicants: ov.toxicants.map((t) => t.name).join(", "),
-        tox: ov.toxicants.map((t) => {
-          const c = toxCat(t);
-          return {
-            name: t.name,
-            cas: t.cas || "",
-            cas_source: t.cas_source || "",
-            category: c.cat,
-            subcategory: c.sub,
-            extra: c.extra.map(
-              (e) => e.category + (e.subcategory ? " > " + e.subcategory : ""),
-            ),
-          };
-        }),
-        cas: ov.toxicants
-          .map((t) => t.cas)
-          .filter((c) => c && c !== "NR" && c !== "NA"),
-        organisms: ov.organisms.map((o) => o.scientific_name).join(", "),
-        sci: ov.organisms.map((o) => o.scientific_name).filter(Boolean),
-        cited_dois: [
-          ...new Set(studies.map((s) => s.reference_doi).filter(Boolean)),
-        ],
-        nrows: rows.length,
-        saved: again && prev ? prev.saved : today(),
-      };
       st.push({ t: "브라우저에 저장" });
       step(st, st.length - 1, "run");
-      await savePaper(id, summary, data, rows);
+      await savePaper(id, makeSummary(), data, rows);
+      extractionSaved = true;
+      checkpointSaved = true;
       step(st, st.length - 1, "done");
       const completionMessage = failed.length
         ? `저장했습니다. 일부 작업에 실패한 소제목: ${failed.join(", ")}. 성공한 작업은 보존했습니다.`
@@ -2060,6 +2330,9 @@ ${doc.text}`;
       setExtractionStatus(outcome, completionMessage + externalError);
       return outcome;
     } catch (e) {
+      // 단계 바깥에서 취소되더라도 마지막 호출의 사용량과 미완료 범위를 함께 보존합니다.
+      if (persistProgress && !extractionSaved)
+        await persistProgress().catch(() => {});
       const cancelled =
         sig.aborted || e?.code === "cancelled" || e?.name === "AbortError";
       setExtractionStatus(cancelled ? "cancelled" : "failed", errMsg(e));
@@ -2126,11 +2399,23 @@ ${doc.text}`;
         S.ctl.signal,
         d.publication?.graphical_abstract,
       );
+      const figureFailed =
+        (ft.tabledata || []).some((t) => t.error) ||
+        (ft.figimgs || []).some((f) => /처리 실패/.test(f.reason));
+      // 그림 재추출은 그림 단계만 복구합니다. 남은 본문·참고문헌 실패는 유지합니다.
+      const failedSections = (d.meta?.failed_sections || []).filter(
+        (section) => section !== "figures_tables",
+      );
+      if (figureFailed) failedSections.push("figures_tables");
+      const partial =
+        failedSections.length > 0 || (d.meta?.failed_tasks || []).length > 0;
       const nd = {
         ...d,
         ...ft,
         meta: {
           ...d.meta,
+          status: partial ? "partial" : "complete",
+          failed_sections: [...new Set(failedSections)],
           figure_version: FishFigures.VERSION,
           figure_graph_reading: $("graph").checked,
           figure_api_calls: [
@@ -2146,14 +2431,13 @@ ${doc.text}`;
       await localSave(o);
       S.data[id] = nd;
       step(st, st.length - 1, "done");
-      const partial =
-        (ft.tabledata || []).some((t) => t.error) ||
-        (ft.figimgs || []).some((f) => /처리 실패/.test(f.reason));
       setExtractionStatus(
         partial ? "partial" : "complete",
-        partial
+        figureFailed
           ? "그림·표 일부 작업에 실패했습니다. 성공한 결과는 저장했습니다."
-          : "그림·표를 다시 저장했습니다.",
+          : partial
+            ? "그림·표를 다시 저장했습니다. 다른 추출 단계의 실패 내역은 남아 있습니다."
+            : "그림·표를 다시 저장했습니다.",
       );
       renderSheet();
     } catch (e) {
@@ -2369,7 +2653,7 @@ ${doc.text}`;
     const banner = mism
       ? `<div class="banner"><span>${pub.paper_type_source === "manual" ? `논문 유형을 <b>${esc(ptype)}</b>(으)로 바꿨습니다. 화면 구성이 달라지므로 <b>재추출이 필요</b>합니다.` : `이 논문은 <b>${esc(ptype)}</b>이지만 리뷰 전용 구조가 생기기 전(${esc(d.meta?.extracted || "")})에 원저와 같은 구조로 추출되었습니다. 그대로 두었으며, PDF를 다시 올려 재추출하면 Reviewed studies·Integrated findings로 바뀝니다.`}</span><button id="again2">PDF로 다시 추출</button></div>`
       : "";
-    sh.innerHTML = `<div class="head"><h2>${esc(pub.title || p.title)}</h2><div class="meta">${esc(show(pub.authors))}</div><div class="meta">${t(pub.journal)} · ${t(pub.year)}${doi ? ` · <a href="https://doi.org/${esc(doi)}">doi:${esc(doi)}</a>` : ""} · <span class="ptype">${esc(ptype)}</span> · 추출 ${esc(d.meta?.extracted)} · ${esc(d.meta?.file_name)}</div><div class="hbtn"><button id="redo">그림·표 다시 추출</button><button id="again">PDF로 다시 추출</button>${!rev && FishExtraction.retryPlan(d, S.rows[p.id] || []).tasks.length ? '<button id="retryFailed">실패 구간만 재시도</button>' : ""}<button id="enrich">외부 DB 조회</button><button id="del">이 논문 삭제</button></div>${banner}</div>
+    sh.innerHTML = `<div class="head"><h2>${esc(pub.title || p.title)}</h2><div class="meta">${esc(show(pub.authors))}</div><div class="meta">${t(pub.journal)} · ${t(pub.year)}${doi ? ` · <a href="https://doi.org/${esc(doi)}">doi:${esc(doi)}</a>` : ""} · <span class="ptype">${esc(ptype)}</span> · 추출 ${esc(d.meta?.extracted)} · ${esc(d.meta?.file_name)}</div><div class="hbtn"><button id="redo">그림·표 다시 추출</button><button id="again">PDF로 다시 추출</button>${FishExtraction.retryPlan(d, S.rows[p.id] || []).canRetry ? '<button id="retryFailed">실패 구간만 재시도</button>' : ""}<button id="enrich">외부 DB 조회</button><button id="del">이 논문 삭제</button></div>${banner}</div>
   <nav class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${S.tab === k ? "sel" : ""}">${l}</button>`).join("")}</nav><div id="pane" class="pane"></div>`;
     $("del").onclick = async () => {
       if (!S.storageReady || isWorking()) return;
@@ -3904,6 +4188,8 @@ ${doc.text}`;
           "axis_audit",
           "source_caption",
           "notes",
+          "error_bar_axis",
+          "observations",
         ],
       ],
       Tables: [

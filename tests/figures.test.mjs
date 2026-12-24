@@ -845,3 +845,204 @@ test("모델이 mean을 채워도 통계량 정의가 다르면 확인 경고와
   assert.match(row.reading_warnings, /중심 통계량이 다릅니다/);
   assert.match(row.reading_warnings, /평균 정의/);
 });
+
+test("막대가 판독 불가인 가짜 0은 원값을 남기고 제외하며 보이는 0·인쇄된 0은 보존한다", () => {
+  const raw = structure("bar", [
+    {
+      x: "not visible",
+      value: 0,
+      observations: {
+        value: { status: "unreadable", evidence: "no discernible bar" },
+      },
+    },
+    {
+      x: "visible zero",
+      value: 0,
+      observations: {
+        value: { status: "visible", evidence: "marker on zero tick" },
+      },
+    },
+    {
+      x: "printed zero",
+      value: 0,
+      observations: {
+        value: { status: "printed", evidence: "0 printed beside the category" },
+      },
+    },
+    { x: "legacy zero", value: 0 },
+  ]);
+  const original = JSON.stringify(raw),
+    normalized = figures.normalizeStructure(raw);
+  const rows = figures.readingRows(normalized);
+  assert.equal(rows[0].value, null);
+  assert.equal(rows[0].reading_status, "unreadable");
+  assert.equal(JSON.parse(rows[0].excluded_values).value, 0);
+  assert.match(rows[0].reading_warnings, /unreadable/);
+  assert.deepEqual(plain(rows.slice(1).map((r) => r.value)), [0, 0, 0]);
+  assert.match(rows[3].reading_warnings, /관측 여부·근거가 미확인/);
+  assert.equal(JSON.parse(rows[3].observations).value.source, "legacy");
+  assert.deepEqual(
+    plain(figures.normalizeStructure(normalized)),
+    plain(normalized),
+  );
+  assert.equal(JSON.stringify(raw), original);
+});
+
+test("공통 한쪽 캡 근거를 상속하고 숨은 하단 숫자만 제외하며 점별 예외 출처를 보존한다", () => {
+  const raw = structure(
+    "bar",
+    [
+      { x: "A", mean: 10, error_bar_low: 9, error_bar_high: 11 },
+      {
+        x: "B",
+        mean: 12,
+        error_bar_high: 13,
+        observations: {
+          error_bar_high: {
+            status: "unreadable",
+            evidence: "cap overlaps significance letter",
+          },
+        },
+      },
+    ],
+    "mean",
+  );
+  Object.assign(raw.panels[0], {
+    statistic_evidence: "means",
+    error_bar_type: "sd",
+    error_bar_axis: "y",
+    error_bar_evidence: "bars show SD",
+    observation_defaults: {
+      mean: { status: "visible", evidence: "bar top" },
+      error_bar_low: { status: "hidden", evidence: "inside solid bar" },
+      error_bar_high: { status: "visible", evidence: "upper cap" },
+    },
+  });
+  const original = JSON.stringify(raw),
+    normalized = figures.normalizeStructure(raw);
+  const rows = figures.readingRows(normalized);
+  assert.equal(rows[0].mean, 10);
+  assert.equal(rows[0].error_bar_low, null);
+  assert.equal(rows[0].error_bar_high, 11);
+  assert.equal(JSON.parse(rows[0].excluded_values).error_bar_low, 9);
+  assert.equal(JSON.parse(rows[0].observations).error_bar_high.source, "panel");
+  assert.equal(rows[1].error_bar_high, null);
+  assert.equal(JSON.parse(rows[1].excluded_values).error_bar_high, 13);
+  assert.equal(JSON.parse(rows[1].observations).error_bar_high.source, "point");
+  assert.equal(rows[0].error_bar_axis, "y");
+  assert.deepEqual(
+    plain(figures.normalizeStructure(normalized)),
+    plain(normalized),
+  );
+  assert.equal(JSON.stringify(raw), original);
+});
+
+test("양쪽 끝점이 보이는 대칭 오차막대는 유지하고 무근거 legacy 대칭값도 삭제 대신 경고한다", () => {
+  const raw = structure(
+    "bar",
+    [{ x: "A", mean: 10, sd: 1, error_bar_low: 9, error_bar_high: 11 }],
+    "mean",
+  );
+  raw.panels[0].error_bar_axis = "y";
+  const legacy = figures.readingRows(raw)[0];
+  assert.equal(legacy.error_bar_low, 9);
+  assert.equal(legacy.error_bar_high, 11);
+  assert.match(legacy.reading_warnings, /양쪽 관측 근거가 없습니다/);
+  raw.panels[0].observation_defaults = {
+    mean: { status: "visible", evidence: "center marker" },
+    sd: { status: "printed", evidence: "SD=1 printed" },
+    error_bar_low: {
+      status: "visible",
+      evidence: "lower cap distinct from open bar",
+    },
+    error_bar_high: { status: "visible", evidence: "upper cap" },
+  };
+  const observed = figures.readingRows(raw)[0];
+  assert.equal(observed.error_bar_low, 9);
+  assert.equal(observed.error_bar_high, 11);
+  assert.doesNotMatch(observed.reading_warnings, /양쪽 관측 근거가 없습니다/);
+});
+
+test("수평 CI는 가로축 좌표와 척도로 점검하고 대수 세로축에 잘못 적용하지 않는다", () => {
+  const raw = structure("scatter", [
+    { x: -2, value: 100, error_bar_low: -3, error_bar_high: -1 },
+  ]);
+  Object.assign(raw.panels[0], {
+    error_bar_axis: "x",
+    error_bar_type: "ci",
+    error_bar_evidence: "horizontal 95% CI",
+    x_axis: { scale: "linear", label: "Coefficient" },
+    y_axis: { scale: "log", label: "Response" },
+  });
+  const horizontal = figures.readingRows(raw)[0];
+  assert.equal(horizontal.error_bar_axis, "x");
+  assert.equal(horizontal.error_bar_low, -3);
+  assert.doesNotMatch(horizontal.reading_warnings, /대수 세로축|반대 방향/);
+  raw.panels[0].x_axis.scale = "log";
+  raw.panels[0].y_axis.scale = "linear";
+  raw.panels[0].series[0].points[0].x = 2;
+  const log = figures.readingRows(raw)[0];
+  assert.match(log.reading_warnings, /대수 가로축의 오차끝점/);
+  assert.doesNotMatch(log.reading_warnings, /대수 세로축/);
+});
+
+test("수평 범주형 그래프의 숫자처럼 보이는 범주 이름을 CI 중심값으로 오인하지 않는다", () => {
+  const raw = structure("bar", [
+    { x: "100", value: 2, error_bar_low: 1, error_bar_high: 3 },
+  ]);
+  Object.assign(raw.panels[0], {
+    error_bar_axis: "x",
+    x_axis: { scale: "linear" },
+    y_axis: { scale: "categorical" },
+  });
+  const row = figures.readingRows(raw)[0];
+  assert.equal(row.value, 2);
+  assert.equal(row.x, "100");
+  assert.doesNotMatch(row.reading_warnings, /반대 방향/);
+});
+
+test("키를 생략한 미판독 그룹도 행과 누락 근거를 유지하며 0으로 만들지 않는다", () => {
+  const raw = structure("line", [
+    { x: "uncertain group", reading_status: "qualitative_only" },
+  ]);
+  const normalized = figures.normalizeStructure(raw),
+    row = figures.readingRows(normalized)[0];
+  assert.equal(row.x, "uncertain group");
+  assert.equal(row.value, null);
+  assert.equal(row.reading_status, "qualitative_only");
+  assert.equal(JSON.parse(row.observations).value.source, "missing");
+  assert.match(row.reading_warnings, /누락/);
+  assert.deepEqual(
+    plain(figures.normalizeStructure(normalized)),
+    plain(normalized),
+  );
+});
+
+test("잘못된 관측 상태는 확정하지 않고 unknown으로 보존하며 명시적 미판독 spread만 제외한다", () => {
+  const raw = structure(
+    "bar",
+    [
+      {
+        x: "A",
+        mean: 4,
+        sd: 0.5,
+        observations: {
+          mean: { status: "guessed", evidence: "uncertain mean" },
+          sd: { status: "hidden", evidence: "no separable cap length" },
+        },
+      },
+    ],
+    "mean",
+  );
+  const normalized = figures.normalizeStructure(raw),
+    row = figures.readingRows(normalized)[0];
+  assert.equal(row.mean, 4);
+  assert.equal(row.sd, null);
+  assert.equal(JSON.parse(row.observations).mean.status, "unknown");
+  assert.equal(JSON.parse(row.excluded_values).sd, 0.5);
+  assert.match(row.reading_warnings, /관측 여부·근거가 미확인/);
+  assert.deepEqual(
+    plain(figures.normalizeStructure(normalized)),
+    plain(normalized),
+  );
+});

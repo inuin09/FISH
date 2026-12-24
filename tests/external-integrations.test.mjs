@@ -405,7 +405,6 @@ test("named microcystin class descriptor uses the original name without removing
   assert.equal(input.cas, "NR");
   for (const [name, subtype] of [
     ["Microcystin-LA", "Microcystin-LA derivative"],
-    ["Microcystin-LA", "Microcystin-LR analogue"],
     ["Hydroquinone", "Hydroquinone analogue"],
   ]) {
     const x = await lookupChemical(

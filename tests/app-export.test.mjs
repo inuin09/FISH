@@ -137,6 +137,76 @@ function minimalWorkspace() {
   };
 }
 
+test("graph export preserves observation evidence and excludes explicitly hidden endpoints", () => {
+  const workspace = minimalWorkspace();
+  workspace.data["test-paper"].figimgs = [
+    {
+      label: "Fig. 1",
+      page: 2,
+      keep: true,
+      structure: {
+        panels: [
+          {
+            id: "A",
+            plot_type: "bar",
+            statistic_type: "mean",
+            statistic_evidence: "Bars show means.",
+            error_bar_type: "sd",
+            error_bar_axis: "y",
+            error_bar_evidence: "Error bars show standard deviations.",
+            x_axis: { label: "Treatment", scale: "categorical" },
+            y_axis: { label: "Response", scale: "linear" },
+            series: [
+              {
+                label: "Group",
+                points: [
+                  {
+                    x: "Control",
+                    mean: 4,
+                    sd: 1,
+                    error_bar_low: 3,
+                    error_bar_high: 5,
+                    observations: {
+                      mean: {
+                        status: "visible",
+                        evidence: "Top of the bar is visible.",
+                      },
+                      error_bar_low: {
+                        status: "hidden",
+                        evidence: "Lower cap is obscured by the bar.",
+                      },
+                      error_bar_high: {
+                        status: "visible",
+                        evidence: "Upper cap is visible.",
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ];
+  const app = harness(workspace),
+    before = JSON.stringify(app.S.data);
+  const tables = app.tables(allRows(app)),
+    graph = tables["Graph readings"];
+  assertAligned(tables);
+  assert.equal(graph[0].length, 45);
+  assert.equal(cell(graph, "error_bar_axis"), "y");
+  assert.equal(cell(graph, "error_bar_low"), "");
+  assert.equal(cell(graph, "error_bar_high"), 5);
+  assert.equal(
+    JSON.parse(cell(graph, "observations")).error_bar_low.status,
+    "hidden",
+  );
+  assert.equal(JSON.parse(cell(graph, "excluded_values")).error_bar_low, 3);
+  assert.equal(tables.Results[0].length, 64);
+  assert.equal(JSON.stringify(app.S.data), before);
+});
+
 test("chemical form identity takes priority over a legacy common-name mapping", () => {
   const workspace = minimalWorkspace();
   const paper = workspace.data["test-paper"];

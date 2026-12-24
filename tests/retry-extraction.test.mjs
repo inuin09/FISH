@@ -197,6 +197,101 @@ function outputFor(label) {
   };
 }
 
+function pageOutput(label, page, value = 0) {
+  return {
+    columns: [
+      "endpoint",
+      "mean",
+      "statistic_type",
+      "source_page",
+      "source_text",
+    ],
+    rows: [[label, value, "mean", page, `Exact evidence on page ${page}`]],
+  };
+}
+
+test("an incomplete task is split without repeating successful tables and finishes complete", async () => {
+  const initial = workspace();
+  const run = await harness(initial, [
+    { target: "Table 3" },
+    { target: "Table 4", fail: "incomplete_response" },
+    { target: "Table 4", output: pageOutput("A", 3) },
+    { target: "Table 4", output: pageOutput("B", 4, 2) },
+  ]);
+  assert.equal(await run.run(), "complete");
+  const saved = run.stored();
+  assertPreserved(initial, saved);
+  assert.equal(run.requests.length, 4);
+  assert.match(run.requests[2].prompt, /OUTPUT SCOPE[\s\S]*\[3\]/);
+  assert.match(run.requests[3].prompt, /OUTPUT SCOPE[\s\S]*\[4\]/);
+  assert.equal(saved.rows[PAPER].length, initial.rows[PAPER].length + 3);
+  assert.deepEqual(plain(saved.data[PAPER].meta.failed_tasks), []);
+  assert.equal(
+    saved.data[PAPER].meta.api_calls.filter(
+      (c) => c.error_code === "incomplete_response",
+    ).length,
+    1,
+  );
+  assert.equal(saved.data[PAPER].meta.recovery_history.length, 1);
+  assert.ok(
+    !saved.data[PAPER].meta.section_tasks.some((t) => t.task_id === TASK4),
+  );
+});
+
+test("a cancelled split task resumes only its pending leaf and preserves completed sibling rows", async () => {
+  const initial = workspace();
+  const first = await harness(initial, [
+    { target: "Table 3" },
+    { target: "Table 4", fail: "incomplete_response" },
+    { target: "Table 4", output: pageOutput("A", 3) },
+    { target: "Table 4", fail: "cancelled" },
+  ]);
+  await first.run();
+  const partial = first.stored();
+  const pending = partial.data[PAPER].meta.failed_tasks;
+  assert.equal(pending.length, 1);
+  assert.match(pending[0], /pages:4$/);
+  assert.equal(partial.rows[PAPER].length, initial.rows[PAPER].length + 2);
+  const second = await harness(partial, [
+    { target: "Table 4", output: pageOutput("B", 4, 2) },
+  ]);
+  assert.equal(await second.run(), "complete");
+  const saved = second.stored();
+  assertPreserved(initial, saved);
+  assert.equal(second.requests.length, 1);
+  assert.match(second.requests[0].prompt, /OUTPUT SCOPE[\s\S]*\[4\]/);
+  assert.deepEqual(
+    plain(saved.rows[PAPER].filter((r) => r.endpoint === "A")),
+    plain(partial.rows[PAPER].filter((r) => r.endpoint === "A")),
+  );
+  assert.equal(saved.rows[PAPER].length, initial.rows[PAPER].length + 3);
+  assert.equal(saved.data[PAPER].meta.recovery_history.length, 1);
+});
+
+test("a page split with out-of-scope evidence fails that entire leaf while retaining the valid sibling", async () => {
+  const initial = workspace();
+  const invalid = pageOutput("invalid", 4);
+  invalid.rows.unshift(pageOutput("valid-before-invalid", 3).rows[0]);
+  const run = await harness(initial, [
+    { target: "Table 3" },
+    { target: "Table 4", fail: "incomplete_response" },
+    { target: "Table 4", output: invalid },
+    { target: "Table 4", output: pageOutput("B", 4, 2) },
+  ]);
+  assert.equal(await run.run(), "partial");
+  const saved = run.stored();
+  assert.equal(
+    saved.rows[PAPER].some((r) => /invalid/.test(r.endpoint)),
+    false,
+  );
+  assert.equal(
+    saved.rows[PAPER].some((r) => r.endpoint === "B"),
+    true,
+  );
+  assert.equal(saved.data[PAPER].meta.failed_tasks.length, 1);
+  assert.match(saved.data[PAPER].meta.failed_tasks[0], /pages:3$/);
+});
+
 async function harness(
   initial,
   plans,
@@ -326,7 +421,12 @@ async function harness(
                     ? "HTTP 429 mock"
                     : "Cancelled mock",
                 ),
-                { code: next.fail },
+                {
+                  code: next.fail,
+                  ...(next.fail === "incomplete_response"
+                    ? { meta: { incomplete_reason: "max_output_tokens" } }
+                    : {}),
+                },
               );
             }
             return structuredClone(next.output || outputFor(target));
@@ -575,7 +675,7 @@ for (const interruption of ["cancelled", "rate_limited"]) {
       "reported zero must survive model output decoding",
     );
     assert.equal(table3.verification_status, "미검증");
-    assert.equal(table3.extraction_prompt_version, "fish-openai-v5");
+    assert.equal(table3.extraction_prompt_version, "fish-openai-v6");
     assert.equal(
       partial.data[PAPER].meta.retry_history.length,
       1,
@@ -624,7 +724,7 @@ for (const interruption of ["cancelled", "rate_limited"]) {
       1,
     );
     const meta = complete.data[PAPER].meta;
-    assert.equal(meta.latest_prompt_version, "fish-openai-v5");
+    assert.equal(meta.latest_prompt_version, "fish-openai-v6");
     assert.equal(meta.retry_history.length, 2);
     assert.deepEqual(plain(meta.retry_history.map((run) => run.tasks)), [
       [TASK3, TASK4],
@@ -653,7 +753,7 @@ for (const interruption of ["cancelled", "rate_limited"]) {
     assert.equal(meta.api_calls[1].context_mode, "old-explicit-context");
     assert.equal(meta.api_calls[1].run_started_at, "2026-12-19T00:00:00Z");
     for (const call of meta.api_calls.slice(2))
-      assert.equal(call.prompt_version, "fish-openai-v5");
+      assert.equal(call.prompt_version, "fish-openai-v6");
     assert.deepEqual(
       plain(meta.api_calls.slice(2).map((call) => call.context_mode)),
       ["focused-pages", "focused-pages", "full-text"],

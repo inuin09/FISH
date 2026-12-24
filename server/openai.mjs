@@ -125,10 +125,18 @@ export async function sampleOpenAI(input, config, fetchImpl, signal) {
     );
   }
   if (result.status !== "completed") {
+    // 출력 길이 제한만 자동 분할 대상으로 삼고, 필터링 등 다른 미완료 사유와 구분합니다.
+    meta.incomplete_reason = ["max_output_tokens", "content_filter"].includes(
+      result.incomplete_details?.reason,
+    )
+      ? result.incomplete_details.reason
+      : "unknown";
     throw new ApiError(
       422,
       "incomplete_response",
-      "모델 응답이 완성되지 않았습니다. 출력 한도를 확인하거나 추출 구간을 나누세요.",
+      meta.incomplete_reason === "max_output_tokens"
+        ? "모델 출력 한도에 도달해 응답이 잘렸습니다."
+        : "모델 응답이 완성되지 않았습니다. 해당 구간은 실패로 기록했습니다.",
       meta,
     );
   }

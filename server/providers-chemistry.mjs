@@ -33,11 +33,20 @@ const chemicalNameKey = (value) =>
     "($1)",
   );
 const genericSubtype =
-  /^(?:cyanotoxins?|phycotoxins?|mycotoxins?|metals?|heavy metals?|metalloids?|metals? and metalloids?|organic compounds?|inorganic compounds?|polymers?|polymer type|microplastics?|nanoplastics?|pesticides?|herbicides?|insecticides?|fungicides?|antibiotics?|pharmaceuticals?|금속|중금속|남조독소|고분자|미세플라스틱|나노플라스틱)$/i;
+  /^(?:cyanotoxins?|microcystins?|phycotoxins?|mycotoxins?|metals?|heavy metals?|metalloids?|metals? and metalloids?|organic compounds?|inorganic compounds?|polymers?|polymer type|microplastics?|nanoplastics?|pesticides?|herbicides?|insecticides?|fungicides?|antibiotics?|pharmaceuticals?|금속|중금속|남조독소|고분자|미세플라스틱|나노플라스틱)$/i;
 const uncertainSubtype =
   /\b(?:mixture|mixed|unspecified|unknown|various|salt|salts|compound|compounds|form|forms|type|types|nanoparticles?|microparticles?|particles?)\b|[;\n]|\b(?:or|and)\b|혼합|불명|미상|염류|화합물|종류|^(?:nitrate|nitrite|sulfate|sulphate|chloride|bromide|iodide|oxide|hydroxide|phosphate|acetate|carbonate|hydrate)$/i;
 
-/** 추출된 subtype을 화학 형태 후보로 사용하되 범주·혼합물에서 특정 물질을 추측하지 않습니다. */
+// 부분 문자열이 아니라 전체 토큰을 비교합니다. LR/LA, 산화수, 수화물 및 α/β 등은 버리지 않습니다.
+const chemicalTokens = (value) =>
+  chemicalNameKey(value).match(/[\p{L}\p{N}]+/gu) || [];
+const containsChemicalName = (longer, shorter) =>
+  shorter.length > 0 &&
+  longer.some((_, start) =>
+    shorter.every((token, offset) => longer[start + offset] === token),
+  );
+
+/** 원문 이름을 보존하고, 두 필드의 관계가 명시적일 때만 더 구체적인 원문 형태를 선택합니다. */
 function chemicalQuery(toxicant, name) {
   const subtype =
     typeof toxicant.subtype === "string" ? toxicant.subtype.trim() : "";
@@ -67,7 +76,32 @@ function chemicalQuery(toxicant, name) {
       identity_basis: "reported_subtype",
       blocked: true,
     };
-  return { query: subtype, identity_basis: "reported_subtype" };
+  if (!usableName(name) || genericSubtype.test(name))
+    return { query: subtype, identity_basis: "reported_subtype" };
+  const nameTokens = chemicalTokens(name),
+    subtypeTokens = chemicalTokens(subtype);
+  if (containsChemicalName(nameTokens, subtypeTokens))
+    return {
+      query: name,
+      identity_basis: "reported_name",
+      identity_note:
+        "세부 유형이 원문 물질명보다 짧거나 같은 화학명 토큰을 담고 있어 원문 이름을 그대로 조회합니다. 변이체·염·수화물 식별 부분을 제거하지 않습니다.",
+    };
+  if (containsChemicalName(subtypeTokens, nameTokens))
+    return {
+      query: subtype,
+      identity_basis: "reported_subtype",
+      identity_note:
+        "세부 유형에 원문 물질명의 전체 토큰과 추가 형태가 명시되어 있습니다. 더 구체적인 원문 문자열을 그대로 조회하며 CAS는 그 이름의 정확한 동의어로 별도 확인합니다.",
+    };
+  return {
+    query: name,
+    identity_basis: "reported_name",
+    blocked: true,
+    reason_code: "conflicting_reported_names",
+    reason:
+      "원문 물질명과 세부 유형의 동일성·구체성 관계가 명확하지 않습니다. 다른 변이체·염·동의어라고 추측하거나 이름을 축약해 CAS를 확정하지 않습니다.",
+  };
 }
 
 const MAX_COMPOUND_CANDIDATES = 5;
@@ -226,11 +260,13 @@ export async function lookupChemical(toxicant, lookup, signal) {
   };
   if (selected.blocked) {
     const reason =
+      selected.reason ||
       "세부 유형이 혼합물·범주 또는 불명확한 화학 형태여서 일반명으로 대체하거나 CAS를 추측하지 않습니다.";
+    const reasonCode = selected.reason_code || "ambiguous_form";
     return {
       lookups: [
         statusRecord("PubChem", query, "ambiguous", reason, {
-          reason_code: "ambiguous_form",
+          reason_code: reasonCode,
         }),
       ],
       casMapping: {
@@ -238,7 +274,7 @@ export async function lookupChemical(toxicant, lookup, signal) {
         ...emptyCandidates,
         status: "check",
         match_status: "ambiguous",
-        reason_code: "ambiguous_form",
+        reason_code: reasonCode,
         cas: "",
         source: "unresolved reported chemical form",
         fetched: today(),

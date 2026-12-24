@@ -7,7 +7,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "2026-12-24.6";
+  const VERSION = "2026-12-24.7";
   const IDENTITY = [1, 0, 0, 1, 0, 0];
   const LIMITS = Object.freeze({
     panels: 16,
@@ -49,6 +49,13 @@
     "error_bar_low",
     "error_bar_high",
   ];
+  const OBSERVATION_STATES = new Set([
+    "visible",
+    "printed",
+    "hidden",
+    "unreadable",
+    "unknown",
+  ]);
   const clamp = (n) => Math.max(0, Math.min(1, n));
   const text = (v, max = 250) =>
     typeof v === "string" ? v.trim().slice(0, max) : "";
@@ -896,9 +903,13 @@
   function structurePrompt() {
     return `Also extract actual graph structure and visible numeric readings inside each figures[] object. Use the same figure label and add:
 "reading_schema_version":2,"plot_type":"boxplot|bar|line|scatter|histogram|image|schematic|mixed|unknown",
-"panels":[{"id":"A","title":"","plot_type":"boxplot","x_axis":{"label":"","unit":"","scale":"categorical|linear|log|unknown","ticks":[],"axis_break":"present|absent|unknown","log_base":null,"scale_evidence":""},"y_axis":{"label":"","unit":"","scale":"linear|log|categorical|unknown","ticks":[],"axis_break":"present|absent|unknown","log_base":null,"scale_evidence":""},"statistic_type":"median|mean|count|proportion|percentage|none|unknown","statistic_evidence":"","error_bar_type":"sd|se|ci|range|unknown|none","error_bar_evidence":"","sample_size_evidence":"","series":[{"label":"Control","points":[{"x":"24 h","value":null,"median":null,"q1":null,"q3":null,"mean":null,"sd":null,"se":null,"whisker_low":null,"whisker_high":null,"n":null,"error_bar_low":null,"error_bar_high":null,"significance":"","significance_symbol":"","comparison_reference":"","reading_status":"numerical_estimate|qualitative_only|unreadable|not_applicable","uncertainty":""}]}],"notes":""}],"notes":"".
+"panels":[{"id":"A","title":"","plot_type":"boxplot","x_axis":{"label":"","unit":"","scale":"categorical|linear|log|unknown","ticks":[],"axis_break":"present|absent|unknown","log_base":null,"scale_evidence":""},"y_axis":{"label":"","unit":"","scale":"linear|log|categorical|unknown","ticks":[],"axis_break":"present|absent|unknown","log_base":null,"scale_evidence":""},"statistic_type":"median|mean|count|proportion|percentage|none|unknown","statistic_evidence":"","error_bar_type":"sd|se|ci|range|unknown|none","error_bar_evidence":"","error_bar_axis":"x|y|unknown","observation_defaults":{},"sample_size_evidence":"","series":[{"label":"Control","points":[{"x":"24 h","value":null,"median":null,"q1":null,"q3":null,"mean":null,"sd":null,"se":null,"whisker_low":null,"whisker_high":null,"n":null,"error_bar_low":null,"error_bar_high":null,"significance":"","significance_symbol":"","comparison_reference":"","observations":{},"reading_status":"numerical_estimate|qualitative_only|unreadable|not_applicable","uncertainty":""}]}],"notes":""}],"notes":"".
 - Read every panel, visible treatment/control group, time point, axis title/unit and legend from its actual graphic. Preserve panel labels and series labels. At most 100 points total per figure; keep notes concise. Use [] for images without quantitative graphs.
 - Keep the reply compact: omit null numeric fields and empty strings inside points (the application restores explicit nulls). Store shared caption evidence once per panel, not once per point. Never omit an unreadable group entirely: keep its x/series identity with unreadable status.
+- Observation contract: panel observation_defaults and point observations map a numeric field name (value, mean, median, sd, se, error_bar_low, error_bar_high, etc.) to {"status":"visible|printed|hidden|unreadable|unknown","evidence":"short reason"}. visible means an identifiable mark on this graph; printed means an explicit number printed beside it; hidden/unreadable quantities MUST be null. Put genuinely shared states and very short evidence once in panel observation_defaults; point observations contain only exceptions. Do not repeat shared evidence per point. The application expands defaults and records their origin. Omit unused/null numeric keys, not the identity of missing groups.
+- A category with no discernible bar is NOT proof of zero. Only use 0 for a visible zero mark or an explicit printed 0; otherwise keep that category with null value and unreadable observation. Never infer a hidden cap from mean±SD/SE, symmetry or a visible upper cap. For solid filled bars the lower cap is usually hidden: mark it hidden and leave it null unless a separate lower cap is actually visible. Both endpoints require independent observation evidence, even when both happen to be symmetric. A caption defining SD/SE does not prove visibility of both caps.
+- Set error_bar_axis to x for horizontal intervals and y for vertical intervals. Low/high mean smaller/larger coordinates on that axis, not automatically bottom/top. For a horizontal coefficient plot preserve predictor identity and x-axis beta with error_bar_axis x; a CI must not be audited as vertical y uncertainty.
+- Preserve identity in numerical series: PCA points must distinguish exposure time as well as concentration, and biomarker vectors must retain their names. Radar values must be read along each spoke from its own radial ticks, never from vertical height. If group/time/biomarker identity or radial scale is unresolved, retain the identity and explain the ambiguity with qualitative_only/unreadable readings; do not claim complete numeric extraction. Record partial series coverage explicitly in notes and do not silently replace multiple unresolved biomarkers with one complete-looking numeric point.
 - Read approximate numeric positions from visible axes when legible; all these readings are unverified graph estimates. Set unreadable quantities to null and explain briefly. Do not invent values or convert body-text fold changes into graph points. Preserve zero. Never turn a null into zero.
 - A boxplot center line is a MEDIAN, never a mean. Extract median/q1/q3/whiskers only when visible. Leave mean/sd/se null for boxplots. Whiskers are not automatically SD or SE. For bars/lines, report mean only if caption identifies means; otherwise use value with statistic_type unknown. Error bars become sd or se only when explicitly identified, else leave both null and explain.
 - Copy a short literal caption/legend quote defining the central statistic into statistic_evidence and defining the error bars into error_bar_evidence, once per panel. Without an explicit definition use unknown; a significance test does not define means or SD/SE. sample_size_evidence records the stated experimental n; never infer n from the number of bars, plotted dots, duplicate measurements, or the error-bar width. Do not calculate SD from SE or vice versa.
@@ -918,6 +929,38 @@
     if (typeof value !== "number" && typeof value !== "string") return null;
     const n = Number(value);
     return Number.isFinite(n) && Math.abs(n) <= 1e15 ? n : null;
+  }
+
+  /** 공통 관측 근거는 패널에 한 번 받고, 점별 예외와 상속 출처를 보존합니다. */
+  function observationMap(input, source) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+    return Object.fromEntries(
+      Object.entries(input)
+        .filter(
+          ([field, observation]) =>
+            NUMERIC_FIELDS.includes(field) &&
+            observation &&
+            typeof observation === "object" &&
+            !Array.isArray(observation),
+        )
+        .map(([field, observation]) => [
+          field,
+          {
+            status: OBSERVATION_STATES.has(observation.status)
+              ? observation.status
+              : "unknown",
+            evidence: text(observation.evidence, 200),
+            source:
+              source === "panel"
+                ? "panel"
+                : ["panel", "point", "legacy", "missing"].includes(
+                      observation.source,
+                    )
+                  ? observation.source
+                  : source,
+          },
+        ]),
+    );
   }
 
   function axis(input) {
@@ -994,6 +1037,13 @@
           ? rawPanel.error_bar_type
           : "unknown",
         error_bar_evidence: text(rawPanel.error_bar_evidence, 500),
+        error_bar_axis: ["x", "y"].includes(rawPanel.error_bar_axis)
+          ? rawPanel.error_bar_axis
+          : "unknown",
+        observation_defaults: observationMap(
+          rawPanel.observation_defaults,
+          "panel",
+        ),
         sample_size_evidence: text(rawPanel.sample_size_evidence, 500),
         reading_warnings: list(rawPanel.reading_warnings)
           .map((warning) => text(warning, 300))
@@ -1026,6 +1076,10 @@
                   ["number", "string"].includes(typeof value),
               ),
             ),
+            observations: {
+              ...panel.observation_defaults,
+              ...observationMap(rawPoint.observations, "point"),
+            },
           };
           const exclude = (field, reason) => {
             const original = rawPoint[field] ?? point[field];
@@ -1054,6 +1108,47 @@
                 field,
                 `${field}: 숫자로 확정할 수 없는 원값을 별도 보존했습니다.`,
               );
+          }
+          // 원문에 가려졌거나 읽을 수 없다고 명시한 수치는 계산·추정으로 채우지 않습니다.
+          // 구버전의 관측 정보 부재는 삭제 근거가 아니므로 원값과 검토 경고를 남깁니다.
+          const unobserved = [];
+          for (const field of NUMERIC_FIELDS) {
+            if (point[field] === null) continue;
+            point.observations[field] ||= {
+              status: "unknown",
+              evidence: "",
+              source: "legacy",
+            };
+            const observation = point.observations[field];
+            if (["hidden", "unreadable"].includes(observation.status)) {
+              exclude(
+                field,
+                `${field}: 관측 상태가 ${observation.status}여서 수치를 제외하고 원값을 보존했습니다.`,
+              );
+            } else if (
+              !["visible", "printed"].includes(observation.status) ||
+              !observation.evidence
+            ) {
+              unobserved.push(field);
+            }
+          }
+          const centralFields = ["mean", "median", "value"];
+          if (
+            !centralFields.some(
+              (field) => point[field] !== null || point.observations[field],
+            )
+          ) {
+            const field = ["mean", "median"].includes(panel.statistic_type)
+              ? panel.statistic_type
+              : "value";
+            point.observations[field] = {
+              status: "unknown",
+              evidence: "중심 수치와 관측 근거가 반환되지 않았습니다.",
+              source: "missing",
+            };
+            point.reading_warnings.push(
+              "중심 수치와 관측 근거가 누락됐습니다. 빈 값을 0으로 해석하지 않습니다.",
+            );
           }
           if (plot === "boxplot") {
             if (
@@ -1115,7 +1210,12 @@
               "오차막대 아래·위 끝점의 순서가 모순됩니다.",
             );
           }
-          const center = point.mean ?? point.median ?? point.value;
+          const center =
+            panel.error_bar_axis === "x" &&
+            panel.y_axis.scale !== "categorical" &&
+            numberOrNull(point.x) !== null
+              ? numberOrNull(point.x)
+              : (point.mean ?? point.median ?? point.value);
           if (
             center !== null &&
             ((point.error_bar_low !== null && point.error_bar_low > center) ||
@@ -1124,6 +1224,24 @@
             point.reading_warnings.push(
               "오차막대 끝점이 중심값의 반대 방향에 있습니다. 숫자를 자동 교정하지 않았습니다.",
             );
+          if (
+            plot === "bar" &&
+            center !== null &&
+            point.error_bar_low !== null &&
+            point.error_bar_high !== null &&
+            Math.abs(point.error_bar_low + point.error_bar_high - 2 * center) <=
+              Math.max(1, Math.abs(center)) * 1e-9 &&
+            !["error_bar_low", "error_bar_high"].every(
+              (field) =>
+                ["visible", "printed"].includes(
+                  point.observations[field]?.status,
+                ) && point.observations[field]?.evidence,
+            )
+          ) {
+            point.reading_warnings.push(
+              "대칭 오차끝점의 양쪽 관측 근거가 없습니다. mean±SD/SE로 숨은 끝점을 복원했는지 확인해야 합니다.",
+            );
+          }
           if (point.sd !== null && point.se !== null)
             point.reading_warnings.push(
               "같은 점에 SD와 SE가 함께 있어 각각의 원문 정의를 확인해야 합니다.",
@@ -1141,8 +1259,9 @@
             point.reading_warnings.push(
               "mean 값과 기록된 중심 통계량이 다릅니다. 평균의 원문 정의를 확인해야 합니다.",
             );
+          const valueAxis = panel.y_axis.scale === "categorical" ? "x" : "y";
           if (
-            panel.y_axis.scale === "log" &&
+            panel[`${valueAxis}_axis`].scale === "log" &&
             [
               "value",
               "mean",
@@ -1151,12 +1270,20 @@
               "q3",
               "whisker_low",
               "whisker_high",
-              "error_bar_low",
-              "error_bar_high",
             ].some((field) => point[field] !== null && point[field] <= 0)
           )
             point.reading_warnings.push(
-              "대수 세로축에 0 이하의 판독값이 있습니다. 축척·변환된 값 표기를 확인해야 합니다.",
+              `대수 ${valueAxis === "x" ? "가로" : "세로"}축에 0 이하의 판독값이 있습니다. 축척·변환된 값 표기를 확인해야 합니다.`,
+            );
+          if (
+            ["x", "y"].includes(panel.error_bar_axis) &&
+            panel[`${panel.error_bar_axis}_axis`].scale === "log" &&
+            ["error_bar_low", "error_bar_high"].some(
+              (field) => point[field] !== null && point[field] <= 0,
+            )
+          )
+            point.reading_warnings.push(
+              `대수 ${panel.error_bar_axis === "x" ? "가로" : "세로"}축의 오차끝점이 0 이하입니다. 오차막대 방향과 눈금을 확인해야 합니다.`,
             );
           if (
             panel.x_axis.scale === "log" &&
@@ -1165,6 +1292,13 @@
           )
             point.reading_warnings.push(
               "대수 가로축에 0 이하의 좌표가 있습니다. 원문 눈금을 확인해야 합니다.",
+            );
+          const remainingUnobserved = unobserved.filter(
+            (field) => point[field] !== null,
+          );
+          if (remainingUnobserved.length)
+            point.reading_warnings.push(
+              `${remainingUnobserved.join(", ")}: 관측 여부·근거가 미확인입니다. 기존 수치는 보존했으며 원문 확인이 필요합니다.`,
             );
           const hasNumeric = NUMERIC_FIELDS.some(
             (field) => field !== "n" && point[field] !== null,
@@ -1210,6 +1344,13 @@
       if (has("n") && !panel.sample_size_evidence)
         panel.reading_warnings.push(
           "표본 수 n의 원문 근거가 별도 기록되지 않았습니다. 반복 측정 수와 구분해야 합니다.",
+        );
+      if (
+        (has("error_bar_low") || has("error_bar_high")) &&
+        panel.error_bar_axis === "unknown"
+      )
+        panel.reading_warnings.push(
+          "오차막대 축 방향이 미확인입니다. 수평 CI와 수직 오차막대를 구분해야 합니다.",
         );
       if (
         panelPoints.some(
@@ -1288,6 +1429,10 @@
             statistic_evidence: panel.statistic_evidence,
             error_bar_type: panel.error_bar_type,
             error_bar_evidence: panel.error_bar_evidence,
+            error_bar_axis: panel.error_bar_axis,
+            observations: Object.keys(point.observations).length
+              ? JSON.stringify(point.observations)
+              : "",
             sample_size_evidence: panel.sample_size_evidence,
             ...Object.fromEntries(
               NUMERIC_FIELDS.map((field) => [field, point[field]]),
