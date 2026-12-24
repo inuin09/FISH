@@ -188,6 +188,35 @@ test("official CSV fallback exposes its date and failure status instead of claim
   );
 });
 
+test("KOSIS retains timeout diagnostics and uses a bounded longer wait without retrying", async () => {
+  let calls = 0;
+  const result = await lookupKosis(
+    "Sebastes schlegelii",
+    async (request) => {
+      calls++;
+      assert.equal(request.timeoutMs, 30_000);
+      return {
+        provider: request.provider,
+        query: request.query,
+        status: "error",
+        error_kind: "timeout",
+        timeout_ms: 30_000,
+        duration_ms: 30_002,
+        http_status: 504,
+        source_url: "https://kosis.kr/",
+        reason: "응답 시간 초과",
+      };
+    },
+    env,
+  );
+  assert.equal(calls, 1);
+  assert.equal(result.source_mode, "official_csv_snapshot");
+  assert.equal(result.live_status, "error");
+  assert.equal(result.requests[0].error_kind, "timeout");
+  assert.equal(result.requests[0].http_status, 504);
+  assert.equal(result.requests[0].duration_ms, 30_002);
+});
+
 test("changed category metadata prevents live linkage and labels the dated fallback", async () => {
   const { lookup, calls } = makeLookup(
     () => {

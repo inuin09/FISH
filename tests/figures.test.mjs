@@ -569,3 +569,199 @@ test("analyzePage가 PDF.js 공개 API를 통해 그림·캡션 정보를 함께
     "pdf_image_region",
   );
 });
+
+test("독립 이미지 바깥 PDF 텍스트로 그려진 축 제목도 같은 그림에 보존한다", async () => {
+  const layout = await graphicsLayout(
+    ops(
+      ["save"],
+      ["transform", [400, 0, 0, 200, 100, 250]],
+      ["paintImageXObject", ["plot", 800, 400]],
+      ["restore"],
+    ),
+    [
+      textItem("Value", 95, 300, 40, [0, 8, -8, 0, 95, 300]),
+      textItem("Weeks", 275, 245, 28),
+      textItem("Fig. 1. Caption for the raster plot", 90, 220, 440),
+    ],
+  );
+  const region = figures.resolveRegion(layout, { label: "Fig. 1" });
+  assert.equal(region.crop_status, "pdf_graphics_region");
+  assert.equal(region.geometry_evidence.painted_marks, 1);
+  assert.ok(region.geometry_evidence.text_outside_graphics >= 2);
+  assert.ok(region.box[0] < 95 / 600, "이미지 왼쪽 축 제목이 포함돼야 한다");
+  assert.ok(
+    region.box[3] > (800 - 245) / 800,
+    "이미지 아래의 시간 축 제목이 포함돼야 한다",
+  );
+  assert.ok(
+    region.box[3] < (800 - 220 - 8) / 800,
+    "캡션 본문은 포함하지 않는다",
+  );
+});
+
+test("오차막대의 절대 끝점과 SE 길이는 구분하고 원문 정의를 내보낸다", () => {
+  const raw = structure("bar", [
+    { x: "2", value: 1.37, se: 0.11, error_bar_high: 1.51 },
+  ]);
+  Object.assign(raw.panels[0], {
+    error_bar_type: "se",
+    error_bar_evidence: "Vertical bars represent standard errors.",
+  });
+  const original = JSON.stringify(raw);
+  const normalized = figures.normalizeStructure(raw, {
+    caption: "Panel caption.",
+  });
+  const row = figures.readingRows(normalized)[0];
+  assert.equal(row.value, 1.37);
+  assert.equal(row.se, 0.11, "끝점으로 SE를 임의 교정하지 않는다");
+  assert.equal(row.error_bar_high, 1.51);
+  assert.equal(
+    row.error_bar_low,
+    null,
+    "보이지 않는 아래쪽 끝점을 대칭으로 복원하지 않는다",
+  );
+  assert.equal(row.error_bar_type, "se");
+  assert.equal(row.error_bar_evidence, raw.panels[0].error_bar_evidence);
+  assert.equal(row.source_caption, "Panel caption.");
+  assert.equal(row.value_source, "graph_estimate");
+  assert.equal(row.verification_status, "미검증");
+  assert.equal(JSON.stringify(raw), original);
+  assert.deepEqual(
+    plain(figures.normalizeStructure(normalized)),
+    plain(normalized),
+  );
+});
+
+test("SD/SE와 n의 정의가 없는 기존 수치는 유지하고 검토 근거 부족을 표시한다", () => {
+  const raw = structure("bar", [{ x: "Control", value: 2, se: 0.3, n: 4 }]);
+  const row = figures.readingRows(raw)[0];
+  assert.equal(row.value, 2);
+  assert.equal(row.se, 0.3);
+  assert.equal(row.sd, null);
+  assert.equal(row.n, 4);
+  assert.match(row.reading_warnings, /오차막대 유형/);
+  assert.match(row.reading_warnings, /원문 인용/);
+  assert.match(row.reading_warnings, /표본 수 n/);
+  assert.match(row.uncertainty, /SD\/SE/);
+});
+
+test("오차막대 유형·방향 충돌을 알리고 SD/SE를 서로 환산하지 않는다", () => {
+  const raw = structure(
+    "bar",
+    [
+      {
+        x: "Control",
+        mean: 5,
+        sd: 2,
+        se: 1,
+        error_bar_low: 6,
+        error_bar_high: 8,
+      },
+    ],
+    "mean",
+  );
+  Object.assign(raw.panels[0], {
+    statistic_evidence: "Bars show means.",
+    error_bar_type: "se",
+    error_bar_evidence: "Whiskers represent SE.",
+  });
+  const normalized = figures.normalizeStructure(raw);
+  const point = normalized.panels[0].series[0].points[0];
+  assert.equal(point.sd, 2);
+  assert.equal(point.se, 1);
+  assert.equal(point.error_bar_low, 6);
+  assert.ok(
+    point.reading_warnings.some((warning) => warning.includes("반대 방향")),
+  );
+  assert.ok(
+    point.reading_warnings.some((warning) => warning.includes("SD와 SE")),
+  );
+  assert.ok(
+    point.reading_warnings.some((warning) =>
+      warning.includes("유형이 다릅니다"),
+    ),
+  );
+  assert.equal(normalized.verification_status, "미검증");
+});
+
+test("뒤집힌 끝점·잘못된 n·단위 포함 숫자는 제외하되 원값 감사 기록을 보존한다", () => {
+  const raw = structure("bar", [
+    {
+      x: "Control",
+      value: "5 mg/L",
+      se: -2,
+      n: 2.5,
+      error_bar_low: 9,
+      error_bar_high: 8,
+    },
+  ]);
+  const original = JSON.stringify(raw);
+  const once = figures.normalizeStructure(raw),
+    twice = figures.normalizeStructure(once);
+  const point = once.panels[0].series[0].points[0];
+  for (const field of ["value", "se", "n", "error_bar_low", "error_bar_high"])
+    assert.equal(point[field], null);
+  assert.deepEqual(plain(point.excluded_values), {
+    value: "5 mg/L",
+    se: -2,
+    n: 2.5,
+    error_bar_low: 9,
+    error_bar_high: 8,
+  });
+  assert.deepEqual(plain(once), plain(twice));
+  assert.equal(JSON.stringify(raw), original);
+  const audit = JSON.parse(figures.readingRows(once)[0].excluded_values);
+  assert.equal(audit.value, "5 mg/L");
+  assert.equal(audit.n, 2.5);
+});
+
+test("대수축의 비양수·축 절단을 표시하며 변환된 선형 축 값은 역변환하지 않는다", () => {
+  const raw = structure("line", [
+    { x: 0, value: 0 },
+    { x: 1, value: 10 },
+  ]);
+  raw.panels[0].x_axis = {
+    label: "Dose",
+    unit: "mg/L",
+    scale: "log",
+    log_base: 10,
+    ticks: [1, 10, 100],
+  };
+  raw.panels[0].y_axis = {
+    label: "Response",
+    scale: "log",
+    axis_break: "present",
+    ticks: [1, 10, 100],
+  };
+  const normalized = figures.normalizeStructure(raw);
+  const rows = figures.readingRows(normalized);
+  assert.equal(rows[0].value, 0, "0을 임의의 양수나 결측으로 바꾸지 않는다");
+  assert.match(rows[0].reading_warnings, /대수 세로축/);
+  assert.match(rows[0].reading_warnings, /대수 가로축/);
+  assert.match(rows[1].reading_warnings, /축 절단/);
+  assert.equal(
+    normalized.panels[0].y_axis.log_base,
+    null,
+    "밑을 추정하지 않는다",
+  );
+  assert.equal(JSON.parse(rows[0].axis_audit).x.log_base, 10);
+  const transformed = structure("line", [{ x: 1, value: -2 }]);
+  transformed.panels[0].y_axis = {
+    label: "log10(expression)",
+    scale: "linear",
+    ticks: [-3, -2, -1],
+  };
+  const linear = figures.readingRows(transformed)[0];
+  assert.equal(linear.value, -2);
+  assert.equal(linear.y_scale, "linear");
+  assert.doesNotMatch(linear.reading_warnings, /대수 세로축/);
+});
+
+test("모델이 mean을 채워도 통계량 정의가 다르면 확인 경고와 함께 원값을 유지한다", () => {
+  const raw = structure("bar", [{ x: "Control", mean: 12 }], "unknown");
+  const row = figures.readingRows(raw)[0];
+  assert.equal(row.mean, 12);
+  assert.equal(row.statistic_type, "unknown");
+  assert.match(row.reading_warnings, /중심 통계량이 다릅니다/);
+  assert.match(row.reading_warnings, /평균 정의/);
+});

@@ -200,16 +200,32 @@ function outputFor(label) {
 async function harness(
   initial,
   plans,
-  { focused = true, graph = true, fingerprint = HASH, beforeCall } = {},
+  {
+    focused = true,
+    graph = true,
+    figures = true,
+    sourcePages,
+    fingerprint = HASH,
+    beforeCall,
+  } = {},
 ) {
   // 브라우저/파일 입출력만 대체하고 실제 extract·retryPlan·savePaper·통계 함수를 실행합니다.
   // 작업 중인 앱 변경을 반영하도록 하네스 생성 때마다 파일을 새로 읽습니다.
-  const [appSource, statisticsSource, figuresSource, extractionSource] =
-    await Promise.all(
-      ["app.js", "statistics.js", "figures.js", "extraction.js"].map((file) =>
-        readFile(new URL(`../${file}`, import.meta.url), "utf8"),
-      ),
-    );
+  const [
+    appSource,
+    statisticsSource,
+    figuresSource,
+    extractionSource,
+    sourceAuditSource,
+  ] = await Promise.all(
+    [
+      "app.js",
+      "statistics.js",
+      "figures.js",
+      "extraction.js",
+      "source-audit.js",
+    ].map((file) => readFile(new URL(`../${file}`, import.meta.url), "utf8")),
+  );
   const marker = "  /* ---------- 이벤트 ---------- */";
   assert.ok(
     appSource.includes(marker),
@@ -230,7 +246,9 @@ async function harness(
             ? focused
             : id === "graph"
               ? graph
-              : ["figs", "external"].includes(id),
+              : id === "figs"
+                ? figures
+                : ["figs", "external"].includes(id),
         value: "",
         textContent: "",
         innerHTML: "",
@@ -324,9 +342,11 @@ async function harness(
         pdf: {},
         doi: "10.0000/retry-fixture",
         lineNumbers: false,
-        pages: Array.from({ length: 4 }, (_, i) =>
-          `Page ${i + 1}. Methods and exact source evidence. `.repeat(8),
-        ),
+        pages:
+          sourcePages ||
+          Array.from({ length: 4 }, (_, i) =>
+            `Page ${i + 1}. Methods and exact source evidence. `.repeat(8),
+          ),
         text: "Complete source text. ".repeat(50),
       },
       pageImage: async (_pdf, page) => {
@@ -348,7 +368,12 @@ async function harness(
     },
   });
   vm.runInContext("globalThis.window = globalThis;", context);
-  for (const source of [statisticsSource, figuresSource, extractionSource])
+  for (const source of [
+    statisticsSource,
+    figuresSource,
+    extractionSource,
+    sourceAuditSource,
+  ])
     vm.runInContext(source, context);
   vm.runInContext(
     appSource.slice(0, appSource.indexOf(marker)) +
@@ -381,6 +406,38 @@ async function harness(
     run: () => app.extract(PAPER, { retryFailed: true }),
   };
 }
+
+test("new overview receives condition page images only when a visual option is enabled", async () => {
+  for (const visual of [true, false]) {
+    const initial = workspace();
+    initial.papers = {};
+    initial.data = {};
+    initial.rows = {};
+    const h = await harness(
+      initial,
+      [{ target: "unexpected-overview", fail: "cancelled" }],
+      {
+        graph: false,
+        figures: visual,
+        sourcePages: [
+          "Materials and methods. Body length 14.2 7 1.9 cm. ".repeat(4),
+          "Table 1. Water quality and experimental conditions. Temperature 18 C. ".repeat(
+            4,
+          ),
+        ],
+      },
+    );
+    await h.app.extract(null);
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.requests[0].image_count, visual ? 2 : 0);
+    assert.deepEqual(h.pageImages, visual ? [1, 2] : []);
+    assert.match(h.requests[0].prompt, /source_issues/);
+    assert.equal(
+      h.requests[0].prompt.includes("Attached images are PDF pages 1, 2"),
+      visual,
+    );
+  }
+});
 
 function assertPreserved(initial, current) {
   const original = initial.data[PAPER],
@@ -428,6 +485,46 @@ function assertPreserved(initial, current) {
   assert.deepEqual(plain(current.enrich), initial.enrich);
   assert.equal(current.papers[PAPER].saved, initial.papers[PAPER].saved);
 }
+
+test("a cancelled retry checkpoints new source discrepancies instead of retaining a stale clean audit", async () => {
+  const initial = workspace();
+  initial.data[PAPER].toxicants = [{ id: "T1", name: "lead" }];
+  initial.data[PAPER].groups = [{ id: "G1", concentrations: ["80 mg/kg"] }];
+  initial.rows[PAPER][0].source_text = "The blood plasma was analyzed.";
+  initial.data[PAPER].source_audit = {
+    version: "2026-12-24.1",
+    scope: "pdf_text_and_extracted_fields",
+    status: "no_flags_in_checked_scope",
+    issues: [],
+    summary: { total: 0 },
+    source_excerpts: [],
+  };
+  const output = outputFor("Table 3");
+  output.rows[0][7] = "The blood serum was analyzed.";
+  const h = await harness(initial, [
+    { target: "Table 3", output },
+    { target: "Table 4", fail: "cancelled" },
+  ]);
+  assert.equal(await h.run(), "failed");
+  const saved = h.stored();
+  const audit = saved.data[PAPER].source_audit;
+  assert.equal(saved.data[PAPER].meta.status, "partial");
+  assert.equal(saved.data[PAPER].meta.prompt_version, "fish-openai-v3");
+  assert.equal(audit.scope, "pdf_text_and_extracted_fields");
+  assert.equal(audit.status, "review_needed");
+  const issue = audit.issues.find(
+    (item) => item.kind === "specimen_label_discrepancy",
+  );
+  assert.ok(
+    issue,
+    "newly saved evidence must be included even if the next task is cancelled",
+  );
+  assert.equal(issue.status, "needs_review");
+  assert.equal(issue.corrected_value, null);
+  assert.ok(issue.evidence.some((item) => item.text.includes("serum")));
+  assert.ok(issue.evidence.some((item) => item.text.includes("plasma")));
+  assert.equal(initial.data[PAPER].source_audit.issues.length, 0);
+});
 
 for (const interruption of ["cancelled", "rate_limited"]) {
   test(`actual extract checkpoints Table 3 before Table 4 ${interruption}, then retries only Table 4 after reload`, async () => {
@@ -478,7 +575,7 @@ for (const interruption of ["cancelled", "rate_limited"]) {
       "reported zero must survive model output decoding",
     );
     assert.equal(table3.verification_status, "미검증");
-    assert.equal(table3.extraction_prompt_version, "fish-openai-v4");
+    assert.equal(table3.extraction_prompt_version, "fish-openai-v5");
     assert.equal(
       partial.data[PAPER].meta.retry_history.length,
       1,
@@ -527,7 +624,7 @@ for (const interruption of ["cancelled", "rate_limited"]) {
       1,
     );
     const meta = complete.data[PAPER].meta;
-    assert.equal(meta.latest_prompt_version, "fish-openai-v4");
+    assert.equal(meta.latest_prompt_version, "fish-openai-v5");
     assert.equal(meta.retry_history.length, 2);
     assert.deepEqual(plain(meta.retry_history.map((run) => run.tasks)), [
       [TASK3, TASK4],
@@ -556,7 +653,7 @@ for (const interruption of ["cancelled", "rate_limited"]) {
     assert.equal(meta.api_calls[1].context_mode, "old-explicit-context");
     assert.equal(meta.api_calls[1].run_started_at, "2026-12-19T00:00:00Z");
     for (const call of meta.api_calls.slice(2))
-      assert.equal(call.prompt_version, "fish-openai-v4");
+      assert.equal(call.prompt_version, "fish-openai-v5");
     assert.deepEqual(
       plain(meta.api_calls.slice(2).map((call) => call.context_mode)),
       ["focused-pages", "focused-pages", "full-text"],

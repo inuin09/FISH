@@ -45,6 +45,10 @@ const summary = ({
   fetched_at,
   reason,
   provider_code,
+  http_status,
+  error_kind,
+  timeout_ms,
+  duration_ms,
   cache_hit,
 }) => ({
   provider,
@@ -55,6 +59,10 @@ const summary = ({
   fetched_at,
   reason,
   provider_code,
+  http_status,
+  error_kind,
+  timeout_ms,
+  duration_ms,
   cache_hit,
 });
 
@@ -95,6 +103,7 @@ async function getMetadata(table, lookup, env, signal) {
     {
       provider: "KOSIS metadata",
       query: table,
+      timeoutMs: 30_000,
       url: endpoint(META, {
         method: "getMeta",
         type: "ITM",
@@ -146,6 +155,7 @@ async function getProduction(name, group, table, lookup, env, signal) {
     {
       provider: method ? "KOSIS fishing methods" : "KOSIS",
       query: name,
+      timeoutMs: 30_000,
       url: endpoint(DATA, {
         ...params,
         method: "getList",

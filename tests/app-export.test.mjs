@@ -10,6 +10,7 @@ const [
   figuresSource,
   extractionSource,
   conditionsSource,
+  sourceAuditSource,
 ] = await Promise.all(
   [
     "app.js",
@@ -17,6 +18,7 @@ const [
     "figures.js",
     "extraction.js",
     "conditions.js",
+    "source-audit.js",
   ].map((file) => readFile(new URL(`../${file}`, import.meta.url), "utf8")),
 );
 
@@ -56,6 +58,7 @@ function harness(workspace) {
   vm.runInContext(figuresSource, context);
   vm.runInContext(extractionSource, context);
   vm.runInContext(conditionsSource, context);
+  vm.runInContext(sourceAuditSource, context);
   vm.runInContext(
     appSource.slice(0, appSource.indexOf(marker)) +
       "\n globalThis.__app = {S,hydrate,tables,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc};\n}",
@@ -363,6 +366,54 @@ test("legacy CAS and CID candidates are preserved and truncated searches are dis
         cell(toxicant, "cas_candidate_details").includes(String(candidate)),
       );
   }
+});
+
+test("source audit preserves scope and evidence in the UI and Excel without changing values", () => {
+  const workspace = minimalWorkspace(),
+    paper = workspace.data["test-paper"];
+  paper.organisms[0].body_weight = "18.2 7 1.3 g";
+  paper.source_audit = {
+    version: "2026-12-24.1",
+    scope: "pdf_text_and_extracted_fields",
+    status: "needs_review",
+    checked_pages: [2],
+    limitations: "개발용 대조",
+    summary: { total: 1 },
+    issues: [
+      {
+        id: "ocr-size",
+        kind: "ocr_ambiguity",
+        field: "organisms[0].body_weight",
+        message: "± 기호 확인",
+        status: "needs_review",
+        origin: "rule",
+        values: ["18.2 7 1.3 g"],
+        evidence: [
+          { page: 2, text: "Weight <as printed>", source: "pdf_text" },
+        ],
+      },
+    ],
+  };
+  const app = harness(workspace),
+    d = app.S.data["test-paper"],
+    before = JSON.stringify(d);
+  const html = app.tabSrc(d, []);
+  assert.match(html, /원문 대조 · 확인할 항목 1개/);
+  assert.match(html, /PDF 텍스트와 추출값을 함께 검사/);
+  assert.match(html, /Weight &lt;as printed&gt;/);
+  const tables = app.tables(allRows(app));
+  assertAligned(tables);
+  assert.equal(
+    cell(tables["Source audit"], "scope"),
+    "pdf_text_and_extracted_fields",
+  );
+  assert.equal(cell(tables["Source audit"], "values"), "18.2 7 1.3 g");
+  assert.match(
+    cell(tables["Source audit"], "evidence_json"),
+    /Weight <as printed>/,
+  );
+  assert.equal(tables.Results[0].length, 64);
+  assert.equal(JSON.stringify(d), before);
 });
 
 test("water quality uses explicit table units in display and Excel while preserving the original", () => {

@@ -185,6 +185,7 @@ export function createLookup(fetchImpl, { env = {}, spacingMs = 250 } = {}) {
       format = "json",
       transform = (raw) => ({ status: "ok", raw }),
       maxBytes = 1024 * 1024,
+      timeoutMs = 12_000,
     },
     signal = new AbortController().signal,
   ) {
@@ -194,11 +195,19 @@ export function createLookup(fetchImpl, { env = {}, spacingMs = 250 } = {}) {
     const prior = cache.get(cacheKey);
     if (prior && Date.now() - prior.time < 24 * 60 * 60 * 1000)
       return { ...structuredClone(prior.record), cache_hit: true };
+    // 통계처럼 느린 공급자만 대기 상한을 늘립니다. 재시도나 무제한 대기는 하지 않습니다.
+    const requestTimeout = Math.min(
+      30_000,
+      Math.max(1, Number(timeoutMs) || 12_000),
+    );
+    const started = performance.now();
+    let deadline;
     try {
       signal.throwIfAborted();
       const waitMs = Math.max(0, nextLookupAt - Date.now());
       nextLookupAt = Math.max(Date.now(), nextLookupAt) + spacingMs;
       if (waitMs) await delay(waitMs, undefined, { signal });
+      deadline = AbortSignal.timeout(requestTimeout);
       const response = await fetchImpl(url, {
         headers: {
           Accept:
@@ -208,7 +217,7 @@ export function createLookup(fetchImpl, { env = {}, spacingMs = 250 } = {}) {
         },
         // API 인증값을 다른 호스트로 리디렉션하지 않습니다.
         redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+        signal: AbortSignal.any([signal, deadline]),
       });
       if (response.status !== 404 && response.status !== 204 && !response.ok) {
         const error = new Error("http_error");
@@ -227,6 +236,7 @@ export function createLookup(fetchImpl, { env = {}, spacingMs = 250 } = {}) {
         source_url,
         fetched: today(),
         fetched_at: new Date().toISOString(),
+        duration_ms: Math.round(performance.now() - started),
         ...(await transform(payload)),
       });
       const bytes = Buffer.byteLength(JSON.stringify(record));
@@ -250,14 +260,40 @@ export function createLookup(fetchImpl, { env = {}, spacingMs = 250 } = {}) {
       return structuredClone(record);
     } catch (error) {
       if (signal.aborted) throw error;
+      // 원시 오류 메시지에는 인증 URL이 섞일 수 있어 안전한 원인 코드만 남깁니다.
+      const errorKind = deadline?.aborted
+        ? "timeout"
+        : error.httpStatus
+          ? "http"
+          : error.providerCode
+            ? "provider"
+            : error instanceof SyntaxError
+              ? "invalid_json"
+              : /^(invalid_|unexpected_|conflicting_|duplicate_|pubchem_|response_too_large)/.test(
+                    error.message || "",
+                  )
+                ? "invalid_response"
+                : "network";
+      const reason = {
+        timeout: `외부 API가 ${requestTimeout / 1000}초 안에 응답하지 않았습니다.`,
+        http: `외부 API가 HTTP ${error.httpStatus} 오류를 반환했습니다.`,
+        provider: `외부 API가 오류 코드 ${error.providerCode}를 반환했습니다.`,
+        invalid_json: "외부 API 응답을 JSON으로 읽을 수 없습니다.",
+        invalid_response:
+          "외부 API 응답의 형식·조회 범위를 확인하지 못했습니다.",
+        network: "외부 API와 네트워크 연결을 완료하지 못했습니다.",
+      }[errorKind];
       return clean(
         statusRecord(
           provider,
           query,
           "error",
-          "외부 API 응답을 확인하지 못했습니다. 미조회·오류는 미규제 또는 안전을 뜻하지 않습니다.",
+          reason + " 미조회·오류는 미규제 또는 안전을 뜻하지 않습니다.",
           {
             source_url,
+            error_kind: errorKind,
+            timeout_ms: requestTimeout,
+            duration_ms: Math.round(performance.now() - started),
             ...(error.httpStatus ? { http_status: error.httpStatus } : {}),
             ...(error.providerCode
               ? { provider_code: error.providerCode }
