@@ -166,7 +166,8 @@
     const allowed = new Set(allowedColumns);
     if (
       !Array.isArray(columns) ||
-      !columns.length ||
+      // 빈 결과는 열도 비어 있을 수 있습니다. 행이 하나라도 있으면 열 정의가 필요합니다.
+      (!columns.length && output.rows.length > 0) ||
       new Set(columns).size !== columns.length ||
       columns.some(
         (column) =>

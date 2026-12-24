@@ -155,6 +155,33 @@ test("legacy object rows and empty responses remain compatible without rewriting
   );
 });
 
+test("explicit empty compact results accept no columns without hiding malformed evidence or rows", () => {
+  for (const response of [
+    { columns: [], rows: [] },
+    { columns: [], rows: [], evidence: [] },
+    { rows: [], evidence: [] },
+  ]) {
+    const input = frozen(response);
+    const before = JSON.stringify(input);
+    assert.deepEqual(plain(extraction.resultRows(input, columns)), []);
+    assert.equal(JSON.stringify(input), before);
+  }
+  for (const response of [
+    { columns: [], rows: [[]] },
+    { columns: [], rows: [{}] },
+    { columns: [], rows: [null] },
+    { columns: null, rows: [] },
+    { columns: "", rows: [] },
+    { columns: ["mean", "mean"], rows: [] },
+    { columns: ["invented_metric"], rows: [] },
+    { columns: ["__proto__"], rows: [] },
+    { columns: [], rows: [], evidence: null },
+    { columns: [], rows: [], evidence: [{ id: "E1", mean: 42 }] },
+    { columns: [], rows: [], evidence: [{ id: "E1" }, { id: "E1" }] },
+  ])
+    assert.throws(() => extraction.resultRows(response, columns), /열|근거/);
+});
+
 test("shared evidence expands losslessly without overwriting row values or sharing mutable arrays", () => {
   const shared = {
     id: "E1",
