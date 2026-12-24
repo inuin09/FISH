@@ -13,7 +13,7 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=20261224.6" />
+    <link rel="stylesheet" href="styles.css?v=20261224.8" />
     <script>
       // 작은 화면에서 표의 각 셀 앞에 열 제목을 함께 표시합니다.
       new MutationObserver(() => {
@@ -125,13 +125,6 @@
             <button id="stop" type="button" hidden>중지</button>
           </div>
 
-          <ul class="steps" id="steps" aria-label="현재 논문 처리 단계"></ul>
-          <pre
-            id="queueStatus"
-            class="note"
-            role="status"
-            aria-live="polite"
-          ></pre>
           <div id="upmsg" class="note" role="status">
             논문 PDF를 선택한 뒤 추출 시작을 누르세요. 추출된 값은 원문 근거와
             함께 확인할 수 있습니다.
@@ -152,6 +145,30 @@
           </div>
         </div>
       </div>
+
+      <!-- 진행 내역은 헤더 두 열의 높이에 영향을 주지 않는 별도 영역입니다. -->
+      <details class="progress-panel" id="progressPanel" hidden>
+        <summary>
+          <span class="progress-label">추출 진행</span>
+          <span
+            class="progress-summary"
+            id="progressSummary"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          ></span>
+          <span class="progress-count" id="progressCount"></span>
+          <span class="progress-toggle" aria-hidden="true"></span>
+        </summary>
+        <div class="progress-body" tabindex="0" aria-label="상세 처리 내역">
+          <ul class="steps" id="steps" aria-label="현재 논문 처리 단계"></ul>
+          <pre
+            id="queueStatus"
+            class="note"
+            aria-label="논문별 처리 결과"
+          ></pre>
+        </div>
+      </details>
     </header>
 
     <!-- 왼쪽 논문 목록과 오른쪽 상세 탭. 모바일에서는 상세 화면 아래에 목록을 배치합니다. -->
@@ -209,12 +226,12 @@
     <!-- PDF 처리와 Excel 출력 도구를 먼저 로드한 뒤 설정·런타임·앱 순서로 실행합니다. -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-    <script src="config.js?v=20261224.6"></script>
-    <script src="client.js?v=20261224.6"></script>
-    <script src="statistics.js?v=20261224.7"></script>
-    <script src="figures.js?v=20261224.7"></script>
-    <script src="extraction.js?v=20261224.7"></script>
-    <script src="conditions.js?v=20261224.7"></script>
-    <script src="app.js?v=20261224.7"></script>
+    <script src="config.js?v=20261224.8"></script>
+    <script src="client.js?v=20261224.8"></script>
+    <script src="statistics.js?v=20261224.8"></script>
+    <script src="figures.js?v=20261224.8"></script>
+    <script src="extraction.js?v=20261224.8"></script>
+    <script src="conditions.js?v=20261224.8"></script>
+    <script src="app.js?v=20261224.8"></script>
   </body>
 </html>

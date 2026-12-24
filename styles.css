@@ -116,7 +116,7 @@ a {
   gap: 22px;
   max-width: 1400px;
   margin: 0 auto;
-  align-items: end;
+  align-items: start;
 }
 
 .band p {
@@ -214,6 +214,91 @@ a {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
+}
+
+/* 길어진 진행 목록은 제목·업로드 카드 아래에서만 펼쳐집니다. */
+.progress-panel {
+  max-width: 1400px;
+  margin: 14px auto 0;
+  border: 1px solid #1f5e72;
+  border-radius: 10px;
+  background: #0f4354;
+  overflow: hidden;
+}
+
+.progress-panel[hidden] {
+  display: none;
+}
+
+.progress-panel summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 14px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.progress-panel summary::-webkit-details-marker {
+  display: none;
+}
+
+.progress-panel summary:focus-visible,
+.progress-body:focus-visible {
+  outline: 2px solid #38b2d6;
+  outline-offset: -3px;
+}
+
+.progress-label,
+.progress-count,
+.progress-toggle {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.progress-label {
+  font-weight: 600;
+}
+
+.progress-summary {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #cfe5ec;
+}
+
+.progress-count {
+  color: #a9c9d3;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-toggle::after {
+  content: "상세 ▾";
+  color: #a9c9d3;
+}
+
+.progress-panel[open] .progress-toggle::after {
+  content: "접기 ▴";
+}
+
+.progress-body {
+  max-height: min(300px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 14px 12px;
+  border-top: 1px solid #1f5e72;
+  overflow-wrap: anywhere;
+}
+
+.progress-body #queueStatus {
+  max-height: none;
+  overflow: visible;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid #1f5e72;
 }
 
 .steps {
@@ -1080,6 +1165,14 @@ details.tin summary {
 }
 
 @media (max-width: 600px) {
+  .progress-panel summary {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+  .progress-body {
+    max-height: min(240px, 45vh);
+    padding-inline: 10px;
+  }
   .kv {
     grid-template-columns: minmax(0, 1fr);
   }

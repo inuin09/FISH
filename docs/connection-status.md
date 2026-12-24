@@ -32,13 +32,13 @@
 - 런타임 API: KECO·KOSHA·KOSIS·법제처는 Render의 인증값을 사용합니다. PubChem·WoRMS·GBIF·OBIS는 공개 API로 조회합니다. 각 응답은 조회 시각·상태와 함께 보존합니다.
 - 공식 배포 파일: FishBase·SeaLifeBase·FAO·ASFIS는 일간, EU REACH·CLP는 주간 GitHub Actions에서 변경을 확인하고 검증 후 공개 참조파일만 커밋하도록 구성했습니다. 런타임은 배포된 인덱스를 사용합니다. FishBase·FAO의 최신판 확인 응답은 실제 생산·생태 데이터 응답과 구분합니다.
 - 수동 범위: ECHA Candidate List는 자동 수집이 미완료입니다. KOSIS 예비 CSV와 기존 국내 목록 파일도 정기 자동 갱신 대상이 아닙니다.
-- 배포와 논문 보존: 파일 갱신 커밋이 Render에 배포되어야 운영 조회에 반영됩니다. Render의 Auto-Deploy `On Commit` 설정은 확인했습니다. 자동 배포 설정과 실제 결과를 구분하여 새 푸시의 실행 커밋을 대조합니다. 브라우저의 기존 논문별 외부 사본은 사용자가 다시 조회하기 전에는 바뀌지 않습니다.
+- 배포와 논문 보존: 파일 갱신 커밋이 Render에 배포되어야 운영 조회에 반영됩니다. 현재 Render 서비스는 Public Git Repository URL 방식이므로 [공식 제약에 따라 수동 배포가 필요합니다](https://render.com/docs/deploys). GitHub Actions의 파일 갱신이 운영 서버까지 자동 반영되지는 않습니다. 브라우저의 기존 논문별 외부 사본은 사용자가 다시 조회하기 전에는 바뀌지 않습니다.
 
 ## 배포와 검증 범위
 
-2026-12-24 점검에서 Git 커밋 `99053e5`의 자동 테스트 131개, GitHub Pages 배포 성공, Render Free 요금제와 `/api/health`의 실행 커밋을 확인했습니다. Render는 해당 커밋을 **수동 배포**했습니다. Render 설정 화면에서 Auto-Deploy `On Commit`이 선택된 상태를 확인했습니다. 설정은 변경하지 않고 Cancel로 닫았습니다. 자동 배포 설정과 실제 배포 성공은 구분하며 실행 커밋을 대조합니다.
+2026-12-24 점검에서 Git 커밋 `99053e5`의 자동 테스트 131개, GitHub Pages 배포 성공, Render Free 요금제와 `/api/health`의 실행 커밋을 확인했습니다. Render는 해당 커밋을 **수동 배포**했습니다. Render 설정 화면의 `On Commit` 선택은 확인했고 변경 없이 Cancel로 닫았습니다. 그러나 생성 방식이 Public Git Repository URL이므로 자동 배포 미지원이라는 공식 제약이 적용됩니다. 새 푸시 후에도 운영 서버가 이전 커밋인 것을 확인했으며, 최신 버전은 수동 배포와 `/api/health`의 실행 커밋으로 확인합니다.
 
-[해외 참조자료 갱신 작업](https://github.com/inuin09/FISH/actions/runs/51514649717)과 [EU 법령 갱신 작업](https://github.com/inuin09/FISH/actions/runs/51514653682)의 수동 실행은 성공했습니다. 두 작업 모두 원본 변경이 없어 데이터 커밋을 생성하지 않았습니다. 이 결과는 실제 변경된 파일의 자동 커밋·Render 자동 배포까지 검증했다는 뜻이 아닙니다.
+[해외 참조자료 갱신 작업](https://github.com/inuin09/FISH/actions/runs/51514649717)과 [EU 법령 갱신 작업](https://github.com/inuin09/FISH/actions/runs/51514653682)의 수동 실행은 성공했습니다. 두 작업 모두 원본 변경이 없어 데이터 커밋을 생성하지 않았습니다. 이 결과는 실제 변경된 파일의 자동 커밋까지 검증했다는 뜻이 아닙니다. 이후 파일 갱신 커밋이 생겨도 현재 Render 서비스에는 별도 수동 배포가 필요합니다.
 
 로컬 무료 API 통합 점검은 3개 물질·종 조합 모두 완료했고 provider/network 오류가 없었습니다. 그와 별도로 배포된 Render `/api/enrich`의 HTTP 200 응답에서 `ok` 42건, `notfound` 10건, `manual_check_required` 2건을 확인했습니다. 세 품종군의 KOSIS는 모두 `live_api`였고, 굴의 유효명 연결과 미세플라스틱 Entry 78 일반 조건도 확인했습니다. 미검색과 수동 확인 필요를 성공한 물질 규제 판정으로 합산하지 않습니다.
 

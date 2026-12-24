@@ -1296,12 +1296,58 @@ ${doc.text}`;
       .replace(/[\[\]()]/g, "")
       .replace(/\s+/g, " ")
       .trim();
+  let progressSteps = [];
+  // 한 줄 요약만 항상 보여 주고 상세 내역은 사용자가 펼칠 때 확인합니다.
+  function updateProgressPanel() {
+    const panel = $("progressPanel");
+    if (!panel) return;
+    const queue = String($("queueStatus").textContent || "").trim();
+    panel.hidden = !progressSteps.length && !queue;
+    if (panel.hidden) {
+      panel.open = false;
+      $("progressSummary").textContent = "";
+      $("progressCount").textContent = "";
+      return;
+    }
+    const active = S.busy
+      ? progressSteps.findLast((item) => item.cls === "run")
+      : null;
+    const latest = progressSteps.findLast((item) => item.cls);
+    const errors = progressSteps.filter((item) => item.cls === "err").length;
+    const interrupted =
+      !S.busy && progressSteps.some((item) => item.cls === "run");
+    const summary =
+      active?.t ||
+      (interrupted
+        ? String($("upmsg").textContent || "처리를 마쳤습니다.")
+        : latest
+          ? `${errors ? "일부 실패" : "완료"} · ${latest.t}`
+          : queue.split("\n").at(-1));
+    $("progressSummary").textContent = summary;
+    $("progressSummary").title = summary;
+    const finished = progressSteps.filter((item) =>
+      ["done", "err"].includes(item.cls),
+    ).length;
+    $("progressCount").textContent = progressSteps.length
+      ? `${finished}/${progressSteps.length}단계${errors ? ` · 오류 ${errors}` : ""}`
+      : "";
+  }
+  function resetProgress() {
+    progressSteps = [];
+    $("steps").innerHTML = "";
+    $("queueStatus").textContent = "";
+    updateProgressPanel();
+  }
   function step(list, i, cls, txt) {
+    if (progressSteps !== list && !S.batch && $("progressPanel"))
+      $("progressPanel").open = false;
+    progressSteps = list;
     list[i].cls = cls;
     if (txt) list[i].t = txt;
     $("steps").innerHTML = list
       .map((s) => `<li class="${s.cls || ""}">${esc(s.t)}</li>`)
       .join("");
+    updateProgressPanel();
   }
   function errMsg(e) {
     if (e?.code === "cancelled" || e?.name === "AbortError")
@@ -1846,6 +1892,7 @@ ${doc.text}`;
       S.busy = false;
       if (checkpointSaved) render();
       updateControls();
+      updateProgressPanel();
       $("stop").hidden = true;
     }
   }
@@ -1917,6 +1964,7 @@ ${doc.text}`;
     } finally {
       S.busy = false;
       updateControls();
+      updateProgressPanel();
       $("stop").hidden = true;
     }
   }
@@ -4627,6 +4675,7 @@ ${doc.text}`;
     updateControls();
     S.stopQueue = false;
     const outcomes = [];
+    resetProgress();
     try {
       for (const [index, file] of S.files.entries()) {
         if (S.stopQueue) break;
@@ -4641,6 +4690,7 @@ ${doc.text}`;
               `${r.file}: ${r.status === "skipped" ? "완료된 동일 PDF 건너뜀 (모델·옵션 변경 시 ‘PDF로 다시 추출’)" : r.status}`,
           )
           .join("\n");
+        updateProgressPanel();
         if (status === "failed") break;
       }
     } finally {
@@ -4804,7 +4854,7 @@ ${doc.text}`;
     S.files = [f];
     $("dropT").textContent = f.name;
     updateControls();
-    $("steps").innerHTML = "";
+    resetProgress();
     $("upmsg").textContent =
       `${(f.size / 1e6).toFixed(1)} MB · 추출 시작을 누르세요.`;
   }

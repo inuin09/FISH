@@ -6,13 +6,13 @@ GitHub Pages는 화면을 제공하고 Render의 Node 서버가 OpenAI 및 외�
 
 운영 키는 Render의 **Environment → OPENAI_API_KEY**에서 관리합니다. 로컬 `.env`는 배포 후 이용에 필요하지 않으며 삭제해도 Render 설정은 유지됩니다. GitHub에는 비밀값 없는 `.env.example`만 보관합니다.
 
-2026-12-24 확인: `99053e5`를 Render에 수동 배포했고, `/api/health`의 실행 커밋·Free 요금제·GitHub Pages 배포 성공을 확인했습니다. Render 설정 화면에서 Auto-Deploy `On Commit` 선택을 확인했습니다. 설정은 변경하지 않고 Cancel로 닫았습니다. 이 설정 확인과 새 푸시의 실제 자동 배포 완료는 구분하며 실행 커밋을 대조합니다. 이후 코드·공식 참조파일 갱신 커밋도 운영 서버의 배포 커밋과 대조해야 합니다.
+2026-12-24 확인: `99053e5`를 Render에 수동 배포했고, `/api/health`의 실행 커밋·Free 요금제·GitHub Pages 배포 성공을 확인했습니다. 이 서비스는 **Public Git Repository URL** 방식으로 생성했습니다. [공식 문서](https://render.com/docs/web-services)에 따르면 Git provider 자격증명을 쓰지 않는 이 방식은 자동 배포를 지원하지 않습니다. `On Commit` 선택은 화면에서 확인했지만 설정을 변경하지 않고 Cancel로 닫았으며, 자동 배포가 가능한 연결 상태의 증거가 아닙니다. 코드·공식 참조파일 변경은 수동 배포 후 실행 커밋으로 확인합니다.
 
-화면은 GitHub Pages의 `main` 루트 배포를 사용합니다. 코드 수정 후 커밋·푸시하고 각 서비스의 배포 결과를 확인하세요. Render가 이전 커밋이면 **Manual Deploy → Deploy latest commit**으로 갱신합니다.
+화면은 GitHub Pages의 `main` 루트 배포를 사용합니다. 코드 수정 후 커밋·푸시하고 각 서비스의 배포 결과를 확인하세요. 현재 Render 서비스는 **Manual Deploy → Deploy latest commit**으로 갱신합니다. 자동 배포를 사용하려면 별도로 Git provider 연결과 저장소 접근 권한을 확인해야 하며, 현재는 기존 Free 서비스와 인증값을 유지합니다.
 
 ## 생성 및 설정
 
-1. 변경한 저장소를 GitHub에 올리고 Render에서 **New → Web Service → Public Git Repository**로 저장소를 연결합니다. Language는 Node, Instance Type은 **Free ($0/month)**, Build Command는 `npm run check`, Start Command는 `node server/index.mjs`입니다. 환경 변수는 `render.yaml`의 값대로 지정합니다. Blueprint로 생성할 때도 이 파일을 사용할 수 있습니다. DB나 디스크는 생성하지 않습니다.
+1. 현재 서비스는 **New → Web Service → Public Git Repository** 경로로 생성했습니다. 같은 방식으로 생성하면 수동 배포가 필요합니다. 새 서비스에서 자동 배포가 필요할 때는 [Git Provider 계정 연결](https://render.com/docs/git-provider) 후 저장소를 선택하는 방식과 구분하세요. Language는 Node, Instance Type은 **Free ($0/month)**, Build Command는 `npm run check`, Start Command는 `node server/index.mjs`입니다. 환경 변수는 `render.yaml`의 값대로 지정합니다. Blueprint로 생성할 때도 이 파일을 사용할 수 있습니다. DB나 디스크는 생성하지 않습니다.
 2. Render가 요청하는 `OPENAI_API_KEY`에 발급받은 키를 직접 붙여 넣습니다. 로컬 `.env`를 저장소에 올리지 않습니다.
 3. `ALLOWED_ORIGINS`에는 실제 화면 origin을 지정합니다. 예: `https://inuin09.github.io`. 경로(`/FISH/`)와 마지막 `/`는 넣지 않습니다. Render 주소에서도 화면을 열려면 그 origin도 쉼표로 추가합니다.
 4. 배포 완료 후 `config.js`의 `apiBaseUrl`에 실제 Render HTTPS 주소를 지정하고 화면을 배포합니다. 이용자는 서버 주소나 키를 입력하지 않습니다.

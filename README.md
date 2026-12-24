@@ -79,7 +79,7 @@ OpenAI 예산 알림만 설정하면 요청이 자동 차단되지 않습니다.
 
 GitHub Pages는 현재 `main` 브랜치 루트에서 배포합니다. 별도의 수동 Pages 워크플로는 사용하지 않습니다. 저장소가 공개되어 있으므로 코드와 함께 올리는 파일은 모두 공개 가능한지 확인합니다. `.env`, 연구 PDF, 실제 추출 결과는 올리지 않습니다.
 
-2026-12-24 점검에서 `99053e5`를 Render에 수동 배포했고 `/api/health`의 실행 커밋과 GitHub Pages 배포 성공을 확인했습니다. Render 설정 화면에서 Auto-Deploy `On Commit` 선택을 확인했고, 설정 변경 없이 Cancel로 닫았습니다. 새 푸시마다 `/api/health`의 실행 커밋으로 실제 반영 여부를 확인합니다. 참조자료 갱신 커밋도 운영 서버에 반영됐는지 별도로 확인해야 합니다. [검증 범위](docs/connection-status.md#배포와-검증-범위)
+2026-12-24 점검에서 `99053e5`를 Render에 수동 배포했고 `/api/health`의 실행 커밋과 GitHub Pages 배포 성공을 확인했습니다. 현재 서비스는 **Public Git Repository URL** 방식으로 생성했으며, 이 방식은 [Render 공식 문서상 자동 배포를 지원하지 않습니다](https://render.com/docs/deploys). `On Commit` 선택 표시는 확인했지만 자동 반영을 뜻하지 않습니다. 코드·참조자료 갱신 후 **Manual Deploy → Deploy latest commit**을 실행하고 `/api/health`의 실행 커밋을 확인합니다. [검증 범위](docs/connection-status.md#배포와-검증-범위)
 
 코드를 수정했다면 필요한 파일만 커밋하고 `git push origin main`으로 올립니다. GitHub Pages의 배포 성공 여부를 확인하고, 서버 코드 변경 시에는 Render의 배포 커밋도 확인합니다. 새 커밋이 반영되지 않으면 Render에서 **Manual Deploy → Deploy latest commit**을 실행합니다. 키 변경은 GitHub가 아닌 Render의 **Environment**에서 저장합니다.
 

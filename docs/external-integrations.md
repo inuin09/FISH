@@ -79,7 +79,7 @@ KOSHA의 일부 섹션만 실패하면 `partial: true`와 섹션별 상태를 �
 
 ## 자료 갱신과 논문별 보존
 
-런타임 API는 조회 시점의 응답을 가져오며 서버 메모리 캐시가 적용됩니다. FishBase·SeaLifeBase·FAO와 EU 법령은 공식 원본을 내려받아 생성한 **배포 파일**을 조회합니다. GitHub Actions가 일간/주간으로 원본 변경을 확인해 검증 후 해당 공개 파일을 커밋하며, 운영 서버에 반영하려면 그 커밋을 Render에 배포해야 합니다. Render 설정에서 Auto-Deploy `On Commit` 선택을 확인했으며 설정은 변경하지 않았습니다. 새 푸시마다 `/api/health`의 실행 커밋으로 실제 반영 여부를 확인합니다. [해외 참조자료](reference-data.md)와 [EU 법령 갱신](echa-integration.md)의 실행·배포 구분을 확인하세요.
+런타임 API는 조회 시점의 응답을 가져오며 서버 메모리 캐시가 적용됩니다. FishBase·SeaLifeBase·FAO와 EU 법령은 공식 원본을 내려받아 생성한 **배포 파일**을 조회합니다. GitHub Actions가 일간/주간으로 원본 변경을 확인해 검증 후 해당 공개 파일을 커밋하며, 운영 서버에 반영하려면 그 커밋을 Render에 배포해야 합니다. 현재 서비스는 [자동 배포가 지원되지 않는 Public Git Repository URL 방식](https://render.com/docs/deploys)이므로 **Manual Deploy → Deploy latest commit** 후 `/api/health`의 실행 커밋을 확인합니다. 화면의 `On Commit` 선택만으로 데이터가 자동 반영된다고 해석하지 않습니다. [해외 참조자료](reference-data.md)와 [EU 법령 갱신](echa-integration.md)의 실행·배포 구분을 확인하세요.
 
 브라우저의 논문별 `external_snapshot`은 사용자가 다시 외부 조회를 실행할 때 갱신합니다. 다른 논문 조회나 서버 데이터 갱신으로 기존 논문의 결과를 바꾸지 않습니다. 기존 국내 `kr_reg.json`의 사본은 확인된 CAS에 대해서만 함께 저장하며, 이미 있는 조회본에 누락된 자료를 자동 보충하지 않습니다. KOSIS 예비 CSV와 `kr_reg.json` 파일은 현재 정기 자동 갱신 대상이 아닙니다.
 

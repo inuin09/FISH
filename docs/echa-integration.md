@@ -66,7 +66,7 @@ node --test tests/echa.test.mjs tests/eu-reference-updates.test.mjs tests/extern
 
 `.github/workflows/update-eu-reference.yml`은 매주 월요일 04:41 UTC에 확인하도록 설정했다. GitHub Actions의 **Update EU legal reference data → Run workflow**로 즉시 실행할 수도 있다. 이 공개 저장소 `inuin09/FISH`의 `main`과 기본 `ubuntu-latest` runner에서만 실행하며 비공개 저장소·유료 runner에서는 실행하지 않는다. 외부 키나 유료 호스팅은 필요하지 않다. 공식 원문 검증과 회귀 테스트를 통과한 경우 `server/data/echa`만 커밋한다. Render는 이미 배포된 작은 공개 참조파일만 읽으므로 사용자 요청이나 콜드 스타트마다 원문을 다운로드하지 않는다.
 
-2026-12-24 [수동 실행](https://github.com/inuin09/FISH/actions/runs/51514653682)은 성공했으며 원본이 같아 데이터 커밋을 만들지 않았다. 이후 변경된 파일이 커밋되면 Render에 그 커밋을 배포해야 운영 조회가 바뀐다. Render 설정에서 Auto-Deploy `On Commit` 선택을 확인했으며 설정은 변경하지 않았다. 새 푸시의 실제 자동 배포 완료는 별도 검증 전이고, 현재 확인된 운영 배포는 수동 배포한 `99053e5`다. 예약 작업 구성·변경 없음 실행 성공·실제 새 데이터 배포는 구분한다. Candidate List는 이 갱신 작업의 대상이 아니다.
+2026-12-24 [수동 실행](https://github.com/inuin09/FISH/actions/runs/51514653682)은 성공했으며 원본이 같아 데이터 커밋을 만들지 않았다. 이후 변경된 파일이 커밋되면 Render에 그 커밋을 배포해야 운영 조회가 바뀐다. 현재 Render 서비스는 [공식 문서상 자동 배포 미지원인 Public Git Repository URL 방식](https://render.com/docs/deploys)이므로 **Manual Deploy → Deploy latest commit**이 필요하다. 화면의 `On Commit` 선택은 자동 반영을 보장하지 않는다. `99053e5`는 수동 배포로 확인했다. 예약 작업 구성·변경 없음 실행 성공·실제 새 데이터 배포는 구분한다. Candidate List는 이 갱신 작업의 대상이 아니다.
 
 공개 저장소의 표준 GitHub runner 사용이 무료라는 [GitHub 요금 안내](https://docs.github.com/en/billing/concepts/product-billing/github-actions)를 확인했다. 이 워크플로는 유료 artifact·cache 저장을 사용하지 않으며 보고서는 실행 로그와 Step Summary에만 남긴다. 실제 공식 API로 재생성과 재확인을 각각 실행했고, 두 번째에는 `unchanged`로 종료되며 manifest와 압축 인덱스가 바이트 단위로 유지됨을 확인했다.
 
