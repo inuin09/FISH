@@ -50,6 +50,31 @@ const containsChemicalName = (longer, shorter) =>
 function chemicalQuery(toxicant, name) {
   const subtype =
     typeof toxicant.subtype === "string" ? toxicant.subtype.trim() : "";
+  // 강화 효모와 상업 혼합물의 셀레늄 성분을 제품 전체의 단일 CAS로 대체하지 않습니다.
+  if (
+    /\b(?:(?:se|selenium)[-\s]+enriched|seleni[sz]ed)\s+yeast\b|\bselsaf\b/i.test(
+      `${name} ${subtype}`,
+    )
+  )
+    return {
+      query: name || subtype,
+      identity_basis: "reported_name",
+      blocked: true,
+      reason_code: "ambiguous_form",
+      reason:
+        "셀레늄 강화 효모 또는 상업 혼합 제품은 단일 화학물질로 식별하지 않습니다. 구성 성분이나 원소의 CAS를 제품 전체에 대신 부여하지 않습니다.",
+    };
+  // Se 공급원의 분류 설명 전체가 일치하는 경우만 허용합니다. 'source' 단어를 임의로 삭제하지 않습니다.
+  if (
+    /^(?:inorganic|organic)\s+(?:se|selenium)\s+sources?$/i.test(subtype) &&
+    /\bselen(?:ite|ate|ide|ium|o[\p{L}\p{N}-]+)\b/iu.test(name)
+  )
+    return {
+      query: name,
+      identity_basis: "reported_name_with_class_descriptor",
+      identity_note:
+        "세부 유형은 organic/inorganic Se source라는 공급원 분류 설명입니다. 원문에 명시된 셀레늄 화합물 이름 자체를 정확한 PubChem 동의어와 유일한 유효 CAS로 별도 확인하며, source가 붙은 임의의 화학명이나 혼합 제품을 축약하지 않습니다.",
+    };
   // 명명된 microcystin 변이체의 이름을 반복한 분류 표현만 제거합니다.
   // 일반적인 'X의 유사체/유도체'나 염·수화물을 원래 물질로 바꾸는 규칙은 아닙니다.
   if (

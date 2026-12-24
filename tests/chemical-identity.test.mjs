@@ -168,3 +168,120 @@ test("failed specific-name lookups never retry a broader family or parent compou
     assert.ok(decodeURIComponent(seen[0]).includes(`/name/${input.name}/`));
   }
 });
+
+test("a selenium-source class description preserves the reported sodium selenite identity", async () => {
+  const input = {
+    name: "sodium selenite",
+    subtype: "inorganic Se source",
+    cas: "NR",
+    cas_source: "unreported",
+  };
+  const original = structuredClone(input),
+    seen = [],
+    regulatoryCAS = [];
+  const result = await createEnricher(
+    fixtureFetch("sodium selenite", ["sodium selenite", "10102-18-8"], seen),
+    {
+      spacingMs: 0,
+      euLookup: async (cas) => {
+        regulatoryCAS.push(cas);
+        return { data: {}, lookups: [] };
+      },
+    },
+  )({ toxicants: [input] }, signal());
+  const mapping = result.casmap[chemicalIdentityKey(input)];
+  assert.deepEqual(input, original);
+  assert.equal(mapping.identity_query, "sodium selenite");
+  assert.equal(mapping.identity_basis, "reported_name_with_class_descriptor");
+  assert.match(mapping.identity_note, /공급원 분류 설명/);
+  assert.equal(mapping.cas, "10102-18-8");
+  assert.equal(mapping.status, "confirmed");
+  assert.deepEqual(regulatoryCAS, ["10102-18-8"]);
+  assert.ok(
+    !seen.some((url) =>
+      decodeURIComponent(url).includes("/name/inorganic Se source/"),
+    ),
+  );
+});
+
+test("a source class description still requires an exact compound synonym instead of selenium CAS", async () => {
+  const seen = [];
+  const result = await lookupChemical(
+    {
+      name: "sodium selenite",
+      subtype: "inorganic selenium source",
+      cas: "NR",
+    },
+    createLookup(
+      fixtureFetch("sodium selenite", ["Selenium", "7782-49-2"], seen),
+      { spacingMs: 0 },
+    ),
+    signal(),
+  );
+  assert.equal(result.casMapping.reason_code, "name_mismatch");
+  assert.equal(result.casMapping.status, "check");
+  assert.equal(result.cas, undefined);
+});
+
+test("source suffixes attached to chemical names are never stripped or ignored as class descriptions", async () => {
+  for (const [name, subtype] of [
+    ["lead", "lead nitrate source"],
+    ["sodium selenite", "sodium selenite source"],
+  ]) {
+    const seen = [];
+    const result = await lookupChemical(
+      { name, subtype, cas: "NR" },
+      createLookup(fixtureFetch(subtype, [name, "10102-18-8"], seen), {
+        spacingMs: 0,
+      }),
+      signal(),
+    );
+    assert.equal(result.casMapping.identity_query, subtype);
+    assert.equal(result.casMapping.reason_code, "name_mismatch");
+    assert.equal(result.cas, undefined);
+  }
+  const unrelated = await lookupChemical(
+    { name: "lead nitrate", subtype: "inorganic Se source", cas: "NR" },
+    async () => {
+      throw new Error("an unrelated source classification must not be ignored");
+    },
+    signal(),
+  );
+  assert.equal(unrelated.casMapping.reason_code, "conflicting_reported_names");
+});
+
+test("selenium-enriched yeast and Selsaf cannot acquire a single constituent CAS", async () => {
+  for (const [name, subtype] of [
+    ["Se-enriched yeast Selsaf", "organic Se-enriched yeast"],
+    ["Se-enriched yeast Selsaf", "organic Se source"],
+    ["selenized yeast", "organic selenium source"],
+    ["selenium-enriched yeast", "selenium-enriched yeast"],
+    ["Selsaf", "NR"],
+  ]) {
+    const result = await createEnricher(
+      async () => {
+        throw new Error(
+          "mixture must not call PubChem or regulatory providers",
+        );
+      },
+      {
+        spacingMs: 0,
+        euLookup: async () => {
+          throw new Error(
+            "mixture must not query EU regulation by constituent CAS",
+          );
+        },
+      },
+    )(
+      { toxicants: [{ name, subtype, cas: "NR", cas_source: "unreported" }] },
+      signal(),
+    );
+    const mapping = result.casmap[chemicalIdentityKey({ name, subtype })];
+    assert.equal(mapping.status, "check");
+    assert.equal(mapping.reason_code, "ambiguous_form");
+    assert.equal(mapping.cas, "");
+    assert.deepEqual(mapping.candidates, []);
+    assert.deepEqual(result.enrich, {});
+    assert.deepEqual(result.kosha, {});
+  }
+});
