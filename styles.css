@@ -655,6 +655,17 @@ i.sci {
   font-weight: 600;
 }
 
+.cas-candidates {
+  margin-top: 8px;
+  max-height: 300px;
+  overflow: auto;
+}
+
+.cas-candidates th:first-child,
+.cas-candidates td:first-child {
+  white-space: nowrap;
+}
+
 .msdshead {
   display: flex;
   flex-wrap: wrap;

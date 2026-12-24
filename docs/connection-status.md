@@ -27,6 +27,8 @@
 - Crassostrea gigas: WoRMS가 확인한 Magallana gigas로 SeaLifeBase·FAO OYG를 연결했다. 원 논문 학명은 변경하지 않는다.
 - 납: EU 법령의 분말·큰 입자 형태를 분리하고 농도·용도·예외를 보존했다. 질산납 등 다른 CAS에 이 결과를 자동 복제하지 않는다.
 
+CAS 조회는 복수 후보·이름 불일치·후보 없음·실제 API 오류를 구분합니다. 후보 CAS와 별개인 PubChem CID, 물질명·분자식·원출처를 함께 보존하며 복수 후보는 KECO·KOSHA 등의 확정 조회에 사용하지 않습니다. 복수 CID는 최대 5개, CID별 CAS는 최대 200개까지 표시용 정보를 수집하고, 전체 후보 수·조회한 범위·잘린 결과·일부 조회 오류를 함께 반환합니다. `no_cas`·`notfound`는 정상 조회의 빈 결과이고 `lookup_error`는 통신·HTTP·응답 형식 오류입니다. 명명된 microcystin 변이체 이름을 그대로 반복한 analogue/congener 분류 표현만 원래 이름으로 조회하며, 다른 화학 형태의 실패를 일반명 조회로 대체하지 않습니다.
+
 ## 갱신 경로
 
 - 런타임 API: KECO·KOSHA·KOSIS·법제처는 Render의 인증값을 사용합니다. PubChem·WoRMS·GBIF·OBIS는 공개 API로 조회합니다. 각 응답은 조회 시각·상태와 함께 보존합니다.

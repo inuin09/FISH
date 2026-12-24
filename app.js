@@ -417,11 +417,20 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
         cas: m.cas,
         src: "db",
         m,
+        model_cas: own,
         warn: own && own !== m.cas ? own : "",
       };
-    if (m && m.status === "check") return { cas: m.cas || "", src: "check", m };
-    if (m) return { cas: own, src: own ? "model" : "none", m };
-    return { cas: own, src: own ? "model" : "none", m: null, pending: true };
+    // 후보 번호는 표시용입니다. 확정 CAS에 넣으면 다른 DB가 잘못 연결될 수 있습니다.
+    if (m && m.status === "check")
+      return { cas: "", src: "check", model_cas: own, m };
+    // 모델 제안도 보존하되, 조회 전·미검색·오류에서 다른 물질의 캐시와 연결하지 않습니다.
+    return {
+      cas: "",
+      src: own ? "model" : "none",
+      model_cas: own,
+      m,
+      pending: !m,
+    };
   }
   // 외부 조회를 저장하는 시점에만 국내 배포 목록을 복사합니다. 기존 조회본은 자동 보충하지 않습니다.
   function captureDomesticReference(d, result) {
@@ -469,6 +478,95 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     model: "모델 추정 · 확인 필요",
     none: "",
   };
+  // 구버전의 문자열 CAS·숫자 CID와 새 상세 후보를 같은 형식으로 표시합니다.
+  function casCandidates(m) {
+    const rows = (m?.candidate_details || []).map((row) => ({ ...row }));
+    const candidates = [...(m?.candidates || [])];
+    if (m?.status === "check" && validCas(m.cas)) candidates.push(m.cas);
+    for (const candidate of candidates) {
+      const row =
+        typeof candidate === "string"
+          ? { cas: candidate, cid: m.cid, source_url: m.source_url }
+          : typeof candidate === "number"
+            ? { cid: candidate }
+            : candidate;
+      if (
+        row &&
+        !rows.some((item) =>
+          row.cas ? item.cas === row.cas : item.cid === row.cid,
+        )
+      )
+        rows.push(row);
+    }
+    return rows;
+  }
+  function casState(m) {
+    if (!m) return "CAS 조회 전";
+    if (m.status === "confirmed") return "DB 확인";
+    if (m.status === "error" || m.match_status === "error")
+      return "CAS 조회 오류";
+    const rows = casCandidates(m),
+      casCount = Math.max(
+        m.candidate_count || 0,
+        new Set(rows.map((row) => row.cas).filter(Boolean)).size,
+      ),
+      cidCount = Math.max(
+        m.compound_candidate_count || 0,
+        new Set(rows.map((row) => row.cid).filter(Boolean)).size,
+      );
+    if (m.reason_code === "multiple_compounds" || cidCount > 1)
+      return `물질 후보 ${cidCount}개 · CAS 미확정`;
+    if (casCount > 1)
+      return `CAS 후보 ${casCount}개${m.candidate_count_is_lower_bound ? " 이상" : ""} · 미확정`;
+    if (casCount) return "CAS 후보 있음 · 물질 일치 확인 필요";
+    if (m.status === "notfound" || m.match_status === "notfound")
+      return "CAS 후보 없음";
+    return "물질 식별 확인 필요";
+  }
+  function casReason(m) {
+    if (!m) return "";
+    // 이전 저장본의 포괄적인 문구도 실제 후보 유무에 맞게 읽을 수 있도록 합니다.
+    const reason = m.reason || m.basis || "";
+    return /유일한 유효 CAS를 확인하지 못/.test(reason)
+      ? `${casState(m)}. 조회한 후보는 아래에 표시합니다.`
+      : reason || m.match_type || m.source || "";
+  }
+  function casCandidateText(m) {
+    const text = casCandidates(m)
+      .map((row) =>
+        [
+          row.cas ? `CAS ${row.cas}` : "CAS 미확인",
+          row.cid ? `CID ${row.cid}` : "",
+          row.name || "",
+          row.formula || "",
+          row.sources?.join(", ") || "",
+          row.lookup_status === "error" ? "후보 상세 조회 오류" : "",
+          row.http_status ? `HTTP ${row.http_status}` : "",
+          row.provider_code ? `응답 코드 ${row.provider_code}` : "",
+          row.source_url || m?.source_url || "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      )
+      .join("\n");
+    return [text, casCandidateLimit(m)].filter(Boolean).join("\n");
+  }
+  function casCandidateLimit(m) {
+    if (m?.candidates_truncated || m?.compound_candidates_truncated)
+      return `조회 한도로 후보 일부만 확인했습니다${m.compound_candidate_count ? ` (물질 ${m.compound_candidate_count}개 중 ${m.compound_candidates_checked || 0}개 상세 조회)` : ""}. 나머지는 출처에서 확인할 수 있습니다.`;
+    if (m?.candidate_count_is_lower_bound)
+      return "일부 물질의 상세 조회에 실패해 확인된 후보만 표시합니다.";
+    return "";
+  }
+  function casCandidateList(m) {
+    const rows = casCandidates(m);
+    if (!rows.length) return "";
+    const link = (url, label) =>
+      /^https?:\/\//i.test(url || "")
+        ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`
+        : esc(label);
+    return `<div class="scroll cas-candidates"><table><thead><tr><th>CAS 후보</th><th>PubChem CID</th><th>물질명·분자식</th><th>확인 근거</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${esc(row.cas || (row.lookup_status === "error" ? "조회 오류" : row.lookup_status === "notfound" ? "없음" : "미확인"))}</td><td>${row.cid ? link(`https://pubchem.ncbi.nlm.nih.gov/compound/${encodeURIComponent(row.cid)}`, row.cid) : "—"}</td><td>${esc([row.name, row.formula].filter(Boolean).join(" · ") || "—")}</td><td>${link(row.source_url || m.source_url, row.sources?.join(", ") || "PubChem 동의어")}${row.exact_name_match === false ? " · 조회명 일치 미확인" : row.exact_name_match === true ? " · 조회명 일치" : ""}${row.lookup_status === "error" ? ` · 상세 조회 오류${row.http_status ? ` (HTTP ${esc(row.http_status)})` : ""}${row.provider_code ? ` · 응답 코드 ${esc(row.provider_code)}` : ""}` : ""}</td></tr>`).join("")}</tbody></table></div><p class="src">후보를 모두 확정 CAS로 취급하지 않습니다. CID는 PubChem의 물질 식별자이며 CAS와 다른 번호입니다.${casCandidateLimit(m) ? ` ${esc(casCandidateLimit(m))}` : ""}</p>`;
+  }
   function casCell(ci, d) {
     const m = ci.m,
       tag =
@@ -482,12 +580,9 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     const warn = ci.warn
       ? `<div class="note">${ci.src === "paper" ? "DB에서 찾은 번호" : "논문 추출 때 모델이 적은 번호"}(${esc(ci.warn)})와 다릅니다. 확인이 필요합니다.</div>`
       : "";
-    const cands =
-      ci.src === "check" && m && (m.candidates || []).length
-        ? `<div class="src">식별 후보: ${m.candidates.map((c) => (typeof c === "string" ? esc(c) : typeof c === "number" ? `CID ${esc(c)}` : esc(c.cas) + (c.sources?.length ? " (" + esc(c.sources.join(", ")) + ")" : ""))).join(" / ")}</div>`
-        : "";
+    const cands = m && m.status !== "confirmed" ? casCandidateList(m) : "";
     const basis = m
-      ? `<div class="src">${m.identity_query ? `조회${m.identity_basis === "reported_subtype" ? "한 화학형태" : "명"}: ${esc(m.identity_query)}<br>` : ""}${esc(m.basis || m.reason || m.match_type || m.source || "")}${m.name_kor ? " · 국문명 " + esc(m.name_kor) : ""} · 조회일 ${esc(m.fetched || "")}${m.note ? `<br>${esc(m.note)}` : ""}</div>`
+      ? `<div class="src">${m.identity_query ? `조회${m.identity_basis === "reported_subtype" ? "한 화학형태" : "명"}: ${esc(m.identity_query)}<br>` : ""}${esc(casReason(m))}${m.identity_note ? `<br>${esc(m.identity_note)}` : ""}${m.http_status ? ` · HTTP ${esc(m.http_status)}` : ""}${m.provider_code ? ` · 응답 코드 ${esc(m.provider_code)}` : ""}${m.name_kor ? " · 국문명 " + esc(m.name_kor) : ""} · 조회일 ${esc(m.fetched || "")}${m.source_url && /^https?:\/\//.test(m.source_url) ? ` · <a href="${esc(m.source_url)}" target="_blank" rel="noopener noreferrer">조회 출처</a>` : ""}${m.note ? `<br>${esc(m.note)}` : ""}</div>`
       : "";
     const k = ci.cas ? externalMap("kosha", d)[ci.cas] : null;
     const ks =
@@ -497,10 +592,13 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
           ? `<span class="tag">KOSHA MSDS 없음</span>`
           : "";
     return (
-      `<b class="casno">${ci.cas ? esc(ci.cas) : esc(show(ci.src === "check" ? "" : "NR"))}</b>` +
+      `<b class="casno">${esc(ci.cas || casState(m))}</b>` +
       tag +
       ks +
       warn +
+      (!ci.cas && ci.model_cas
+        ? `<div class="src">모델 제안 번호: ${esc(ci.model_cas)} · 물질 일치 미확인</div>`
+        : "") +
       cands +
       basis
     );
@@ -2400,7 +2498,7 @@ ${doc.text}`;
     const statuses = {
       ok: "조회 성공",
       notfound: "일치 자료 없음",
-      ambiguous: "후보가 여러 개",
+      ambiguous: "식별 확인 필요",
       error: "조회 실패",
       not_configured: "설정 필요",
       unsupported: "자동 연동 미지원",
@@ -2709,7 +2807,7 @@ ${doc.text}`;
             ...(x.other_properties || []).map((o) => [o.name, t(o.value)]),
           ]);
           const db = !cas
-            ? `<p class="note">${ci.pending ? "CAS를 아직 확인하지 않았습니다. 현재 연결된 외부 DB 조회는 위의 ‘외부 DB 조회’ 버튼으로 실행할 수 있습니다." : ci.src === "check" ? "출처끼리 CAS가 달라 확정하지 않았습니다. 위 후보를 확인해 주세요." : "PubChem·KOSHA·국내 목록에서 CAS를 찾지 못해 외부 DB를 조회하지 않습니다."}</p>`
+            ? `<p class="note">${ci.pending ? "CAS를 아직 확인하지 않았습니다. 위의 ‘외부 DB 조회’ 버튼으로 확인할 수 있습니다." : `${esc(casState(ci.m))}. CAS를 확정하지 않아 CAS 기반 외부 DB 연결은 보류합니다. 후보와 조회 근거는 위 CAS 항목에서 확인할 수 있습니다.`}</p>`
             : !e
               ? `<p class="note">아직 보완되지 않았습니다. 현재 연결된 외부 DB 조회는 위의 ‘외부 DB 조회’ 버튼으로 실행할 수 있습니다.</p>`
               : e.status !== "ok"
@@ -3404,6 +3502,10 @@ ${doc.text}`;
           "vendors_pubchem",
           "vendors_in_my_list",
           "vendors_fetched",
+          "cas_match_status",
+          "cas_candidates",
+          "cas_candidate_details",
+          "cas_model_proposal",
         ],
       ],
       Microplastics: [
@@ -3789,14 +3891,16 @@ ${doc.text}`;
           CASLABEL[ci.src] || "",
           ci.m
             ? [
-                ci.m.basis,
+                casState(ci.m),
+                casReason(ci.m),
+                ci.m.identity_note || "",
+                ci.model_cas ? "모델 제안 번호 " + ci.model_cas : "",
                 ci.m.name_kor ? "국문명 " + ci.m.name_kor : "",
                 ci.warn ? "다른 번호 " + ci.warn : "",
-                ci.src === "check"
-                  ? "후보 " +
-                    (ci.m.candidates || []).map((c) => c.cas).join(", ")
-                  : "",
-                "조회일 " + ci.m.fetched,
+                ci.m.http_status ? "HTTP " + ci.m.http_status : "",
+                ci.m.provider_code ? "응답 코드 " + ci.m.provider_code : "",
+                "조회일 " + (ci.m.fetched || ""),
+                ci.m.source_url || "",
               ]
                 .filter(Boolean)
                 .join(" · ")
@@ -3880,6 +3984,16 @@ ${doc.text}`;
                 .join("; ")
             : "",
           vd ? vd.fetched : "",
+          ci.m?.match_status || (ci.src === "paper" ? "reported_in_paper" : ""),
+          [
+            ...new Set(
+              casCandidates(ci.m)
+                .map((row) => row.cas)
+                .filter(Boolean),
+            ),
+          ].join("; "),
+          casCandidateText(ci.m),
+          ci.model_cas || "",
         ]);
       }
       for (const x of (d.toxicants || []).filter(isMP)) {
@@ -4221,8 +4335,10 @@ ${doc.text}`;
             "CAS 확인",
             "",
             "",
-            "PubChem / KOSHA MSDS / 국내 목록 (" + ci.m.fetched + ")",
-            (ci.cas || "미확정") + " · " + (ci.m.basis || ""),
+            (ci.m.source || "외부 DB") + " (" + (ci.m.fetched || "") + ")",
+            [ci.cas || casState(ci.m), casReason(ci.m), casCandidateText(ci.m)]
+              .filter(Boolean)
+              .join(" · "),
           ]);
         if (e)
           T.Evidence.push([

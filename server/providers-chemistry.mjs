@@ -41,6 +41,20 @@ const uncertainSubtype =
 function chemicalQuery(toxicant, name) {
   const subtype =
     typeof toxicant.subtype === "string" ? toxicant.subtype.trim() : "";
+  // 명명된 microcystin 변이체의 이름을 반복한 분류 표현만 제거합니다.
+  // 일반적인 'X의 유사체/유도체'나 염·수화물을 원래 물질로 바꾸는 규칙은 아닙니다.
+  if (
+    /^microcystin-[a-z]{2,4}$/i.test(name) &&
+    ["analogue", "analog", "congener"].some(
+      (label) => nameKey(subtype) === `${nameKey(name)} ${label}`,
+    )
+  )
+    return {
+      query: name,
+      identity_basis: "reported_name_with_class_descriptor",
+      identity_note:
+        "명명된 microcystin 변이체 이름을 그대로 반복한 analogue/congener 분류 표현입니다. 원문 물질명 자체를 정확한 PubChem 동의어로 별도 확인합니다.",
+    };
   if (
     !usableName(subtype) ||
     nameKey(subtype) === nameKey(name) ||
@@ -54,6 +68,131 @@ function chemicalQuery(toxicant, name) {
       blocked: true,
     };
   return { query: subtype, identity_basis: "reported_subtype" };
+}
+
+const MAX_COMPOUND_CANDIDATES = 5;
+const MAX_CAS_PER_COMPOUND = 200;
+const compoundURL = (cid) => `https://pubchem.ncbi.nlm.nih.gov/compound/${cid}`;
+const lookupErrorFields = (record) =>
+  Object.fromEntries(
+    ["http_status", "provider_code"]
+      .filter((key) => record[key] != null)
+      .map((key) => [key, record[key]]),
+  );
+
+function compoundProperties(row) {
+  if (!Number.isSafeInteger(row?.CID) || row.CID <= 0)
+    throw new Error("invalid_pubchem_cid");
+  return Object.fromEntries(
+    ["CID", "MolecularFormula", "MolecularWeight", "InChIKey", "IUPACName"]
+      .filter((key) => row[key] != null)
+      .map((key) => [
+        key,
+        typeof row[key] === "string" ? textValue(row[key], 2000) : row[key],
+      ]),
+  );
+}
+
+/** CID 응답을 캐시하되 검색어별 이름 일치 판단은 캐시 밖에서 수행합니다. */
+async function compoundSynonyms(row, query, lookup, signal) {
+  const response = await lookup(
+    {
+      provider: "PubChem synonyms",
+      query: String(row.CID),
+      url: `${PUBCHEM}cid/${row.CID}/synonyms/JSON`,
+      transform(payload) {
+        if (!payload) return { status: "notfound" };
+        const infos = list(payload?.InformationList?.Information);
+        const info = infos.find((item) => item.CID === row.CID);
+        if (!info) {
+          if (!infos.length && payload?.InformationList)
+            return { status: "notfound" };
+          throw new Error("pubchem_synonym_cid_mismatch");
+        }
+        const terms = list(info.Synonym).filter(
+          (term) => typeof term === "string",
+        );
+        // 문자열로 내부 캐시에 보관해 공통 배열 제한(200개) 때문에 이름 일치나 총수가 바뀌지 않게 합니다.
+        // 이 두 내부 필드는 외부 응답/조회 기록에는 포함하지 않습니다.
+        return {
+          status: "ok",
+          _names:
+            "\n" + [...new Set(terms.map(chemicalNameKey))].join("\n") + "\n",
+          _cas: [...new Set(terms.filter(validCas))].join("\n"),
+        };
+      },
+    },
+    signal,
+  );
+  const { _names, _cas, ...record } = response;
+  record.query = query;
+  record.cid = row.CID;
+  record.compound_url = compoundURL(row.CID);
+  if (record.status === "error")
+    return {
+      record: { ...record, reason_code: "lookup_error" },
+      allCandidates: [],
+    };
+  const allCandidates = _cas ? _cas.split("\n") : [];
+  const exact =
+    typeof _names === "string"
+      ? _names.includes("\n" + chemicalNameKey(query) + "\n")
+      : null;
+  const reasonCode = !allCandidates.length
+    ? "no_cas"
+    : !exact
+      ? "name_mismatch"
+      : allCandidates.length > 1
+        ? "multiple_cas"
+        : "unique_cas";
+  const reason = {
+    no_cas:
+      "해당 PubChem CID의 동의어에서 형식·검사숫자가 유효한 CAS 후보를 찾지 못했습니다.",
+    name_mismatch:
+      "CAS 후보는 있지만 조회한 물질명이 PubChem 동의어와 정확히 일치하지 않아 확정하지 않습니다.",
+    multiple_cas: `해당 PubChem CID에서 유효한 CAS 후보 ${allCandidates.length}개를 찾았습니다. 후보를 모두 같은 물질의 확정 CAS로 취급하지 않습니다.`,
+    unique_cas: "정확한 물질명 동의어와 유일한 유효 CAS를 확인했습니다.",
+  }[reasonCode];
+  return {
+    allCandidates,
+    record: {
+      ...record,
+      status:
+        reasonCode === "unique_cas"
+          ? "ok"
+          : reasonCode === "no_cas"
+            ? "notfound"
+            : "ambiguous",
+      reason_code: reasonCode,
+      reason,
+      exact_name_match: exact,
+      matched_name: exact ? query : "",
+      candidates: allCandidates.slice(0, MAX_CAS_PER_COMPOUND),
+      candidate_count: allCandidates.length,
+      candidates_truncated: allCandidates.length > MAX_CAS_PER_COMPOUND,
+    },
+  };
+}
+
+function candidateDetails(row, synonym) {
+  const common = {
+    cid: row.CID,
+    name: synonym.matched_name || row.IUPACName || "",
+    formula: row.MolecularFormula || "",
+    molecular_weight: row.MolecularWeight ?? "",
+    source_url: synonym.source_url,
+    compound_url: compoundURL(row.CID),
+    exact_name_match: synonym.exact_name_match ?? null,
+    lookup_status: synonym.status,
+    reason_code: synonym.reason_code,
+    reason: synonym.reason,
+    candidate_count: synonym.candidate_count ?? null,
+    candidates_truncated: !!synonym.candidates_truncated,
+    ...lookupErrorFields(synonym),
+  };
+  return (synonym.candidates?.length ? synonym.candidates : [""]).map(
+    (cas) => ({ ...common, cas }),
+  );
 }
 
 export async function lookupChemical(toxicant, lookup, signal) {
@@ -71,18 +210,36 @@ export async function lookupChemical(toxicant, lookup, signal) {
       typeof toxicant.subtype === "string" ? toxicant.subtype.trim() : "",
     identity_query: query,
     identity_basis,
+    ...(selected.identity_note
+      ? { identity_note: selected.identity_note }
+      : {}),
+  };
+  const emptyCandidates = {
+    candidates: [],
+    candidate_details: [],
+    candidate_count: 0,
+    candidates_truncated: false,
+    compound_candidate_count: 0,
+    compound_candidates_checked: 0,
+    compound_candidates_truncated: false,
+    candidate_count_is_lower_bound: false,
   };
   if (selected.blocked) {
     const reason =
       "세부 유형이 혼합물·범주 또는 불명확한 화학 형태여서 일반명으로 대체하거나 CAS를 추측하지 않습니다.";
     return {
-      lookups: [statusRecord("PubChem", query, "ambiguous", reason)],
+      lookups: [
+        statusRecord("PubChem", query, "ambiguous", reason, {
+          reason_code: "ambiguous_form",
+        }),
+      ],
       casMapping: {
         ...identity,
+        ...emptyCandidates,
         status: "check",
         match_status: "ambiguous",
+        reason_code: "ambiguous_form",
         cas: "",
-        candidates: [],
         source: "unresolved reported chemical form",
         fetched: today(),
         reason,
@@ -97,6 +254,7 @@ export async function lookupChemical(toxicant, lookup, signal) {
           query,
           "skipped",
           "원문 CAS 또는 조회 가능한 물질명이 없습니다.",
+          { reason_code: "identifier_missing" },
         ),
       ],
     };
@@ -106,33 +264,43 @@ export async function lookupChemical(toxicant, lookup, signal) {
       query,
       url: `${PUBCHEM}name/${encodeURIComponent(query)}/property/MolecularFormula,MolecularWeight,InChIKey,IUPACName/JSON`,
       transform(payload) {
-        const rows = list(payload?.PropertyTable?.Properties);
-        if (!rows.length) return { status: "notfound" };
-        if (rows.length !== 1)
+        if (!payload)
+          return {
+            status: "notfound",
+            reason_code: "notfound",
+            reason:
+              "조회한 물질명에 해당하는 PubChem 화합물을 찾지 못했습니다.",
+          };
+        if (
+          !payload.PropertyTable ||
+          !Array.isArray(payload.PropertyTable.Properties)
+        )
+          throw new Error("invalid_pubchem_properties");
+        const rows = [
+          ...new Map(
+            payload.PropertyTable.Properties.map(compoundProperties).map(
+              (row) => [row.CID, row],
+            ),
+          ).values(),
+        ];
+        if (!rows.length)
+          return {
+            status: "notfound",
+            reason_code: "notfound",
+            reason:
+              "조회한 물질명에 해당하는 PubChem 화합물을 찾지 못했습니다.",
+          };
+        if (rows.length > 1)
           return {
             status: "ambiguous",
-            candidates: rows.slice(0, 20).map((row) => row.CID),
+            reason_code: "multiple_compounds",
+            reason: `PubChem 화합물 후보 CID ${rows.length}개를 찾았습니다. 하나로 자동 확정하지 않습니다.`,
+            compound_candidates: rows.slice(0, MAX_COMPOUND_CANDIDATES),
+            compound_candidate_count: rows.length,
+            compound_candidates_truncated:
+              rows.length > MAX_COMPOUND_CANDIDATES,
           };
-        const row = rows[0];
-        if (!Number.isSafeInteger(row.CID) || row.CID <= 0)
-          throw new Error("invalid_pubchem_cid");
-        const raw = Object.fromEntries(
-          [
-            "CID",
-            "MolecularFormula",
-            "MolecularWeight",
-            "InChIKey",
-            "IUPACName",
-          ]
-            .filter((key) => row[key] != null)
-            .map((key) => [
-              key,
-              typeof row[key] === "string"
-                ? textValue(row[key], 2000)
-                : row[key],
-            ]),
-        );
-        return { status: "ok", raw };
+        return { status: "ok", raw: rows[0] };
       },
     },
     signal,
@@ -141,75 +309,109 @@ export async function lookupChemical(toxicant, lookup, signal) {
   let cas = paperCAS,
     casMapping;
   if (!paperCAS) {
-    if (property.status !== "ok")
+    if (property.status !== "ok" && property.status !== "ambiguous") {
       return {
         lookups,
         casMapping: {
-          status: property.status === "ambiguous" ? "check" : property.status,
-          match_status: property.status,
           ...identity,
+          ...emptyCandidates,
+          status: property.status,
+          match_status: property.status,
+          ...(property.status === "error"
+            ? {
+                candidate_count: null,
+                candidate_count_is_lower_bound: true,
+                candidate_collection_status: "error",
+              }
+            : {}),
+          reason_code:
+            property.status === "error" ? "lookup_error" : "notfound",
+          reason:
+            property.reason ||
+            "조회한 물질명에 해당하는 PubChem 화합물을 찾지 못했습니다.",
           cas: "",
-          candidates: property.candidates || [],
           source: "PubChem",
           source_url: property.source_url,
-          fetched: today(),
+          fetched: property.fetched || today(),
+          ...lookupErrorFields(property),
         },
       };
-    // 이름 검색의 첫 CID를 그대로 채택하지 않고 정확한 동의어를 다시 확인합니다.
-    const synonyms = await lookup(
-      {
-        provider: "PubChem synonyms",
+    }
+    const multiple = property.status === "ambiguous";
+    const rows = multiple ? property.compound_candidates : [property.raw];
+    const candidates = new Set(),
+      allCandidates = new Set(),
+      details = [],
+      synonymRecords = [];
+    for (const row of rows) {
+      const { record, allCandidates: found } = await compoundSynonyms(
+        row,
         query,
-        url: `${PUBCHEM}cid/${property.raw.CID}/synonyms/JSON`,
-        transform(payload) {
-          const info = list(payload?.InformationList?.Information).find(
-            (row) => row.CID === property.raw.CID,
-          );
-          const terms = list(info?.Synonym);
-          const exact = terms.some(
-            (term) => chemicalNameKey(term) === chemicalNameKey(query),
-          );
-          const candidates = [
-            ...new Set(terms.filter((term) => validCas(term))),
-          ].slice(0, 30);
-          return {
-            status: exact
-              ? candidates.length === 1
-                ? "ok"
-                : candidates.length
-                  ? "ambiguous"
-                  : "notfound"
-              : "ambiguous",
-            exact_name_match: exact,
-            candidates,
-            matched_name: exact ? query : "",
-            cid: property.raw.CID,
-            reason: !exact
-              ? "동의어에서 물질명이 정확히 일치하지 않아 자동 연결하지 않습니다."
-              : candidates.length !== 1
-                ? "유일한 유효 CAS를 확인하지 못했습니다."
-                : "정확한 물질명 동의어와 유일한 유효 CAS를 확인했습니다.",
-          };
-        },
-      },
-      signal,
+        lookup,
+        signal,
+      );
+      lookups.push(record);
+      synonymRecords.push(record);
+      for (const value of found) allCandidates.add(value);
+      for (const value of record.candidates || []) candidates.add(value);
+      details.push(...candidateDetails(row, record));
+    }
+    const synonym = synonymRecords[0];
+    const partialError = synonymRecords.some(
+      (record) => record.status === "error",
     );
-    lookups.push(synonyms);
-    cas = synonyms.status === "ok" ? synonyms.candidates[0] : "";
+    // 다른 CID의 조회가 실패하거나 CAS가 없어도 복수 화합물을 단일 물질로 확정하지 않습니다.
+    cas = !multiple && synonym.status === "ok" ? synonym.candidates[0] : "";
     casMapping = {
-      status: cas ? "confirmed" : "check",
-      match_status: synonyms.status,
       ...identity,
+      status: cas
+        ? "confirmed"
+        : multiple || synonym.status === "ambiguous"
+          ? "check"
+          : synonym.status,
+      match_status: multiple ? "ambiguous" : synonym.status,
+      reason_code: multiple ? "multiple_compounds" : synonym.reason_code,
+      reason: multiple
+        ? property.reason +
+          (partialError
+            ? " 일부 후보의 추가 CAS 조회에서 오류가 발생했습니다."
+            : "")
+        : synonym.reason,
       cas,
-      candidates: synonyms.candidates || [],
-      cid: property.raw.CID,
-      source: "PubChem exact synonym",
-      source_url: synonyms.source_url,
+      candidates: [...candidates],
+      candidate_details: details,
+      candidate_count: !multiple && partialError ? null : allCandidates.size,
+      candidate_count_scope: "checked_compounds",
+      candidate_count_is_lower_bound:
+        !!property.compound_candidates_truncated || partialError,
+      candidates_truncated: candidates.size < allCandidates.size,
+      compound_candidate_count: multiple
+        ? property.compound_candidate_count
+        : 1,
+      compound_candidates_checked: rows.length,
+      compound_candidates_truncated: !!property.compound_candidates_truncated,
+      candidate_collection_status: partialError
+        ? "partial_error"
+        : property.compound_candidates_truncated ||
+            candidates.size < allCandidates.size
+          ? "limited"
+          : "complete",
+      ...(multiple
+        ? {}
+        : { cid: property.raw.CID, ...lookupErrorFields(synonym) }),
+      source: "PubChem name and synonym records",
+      source_url: multiple ? property.source_url : synonym.source_url,
+      property_source_url: property.source_url,
       fetched: today(),
       cas_source: "external_db",
-      match_type: "exact synonym + unique valid CAS",
-      reason: synonyms.reason,
-      note: "외부 DB CAS입니다. 논문 미보고(NR)를 바꾸지 않습니다. 원문 세부 형태가 있으면 그 화학 형태를 식별하며 일반명·원소의 CAS로 대체하지 않습니다. 입자 크기·제형·혼합물 구성은 별도 검토해야 합니다.",
+      match_type: cas
+        ? "exact synonym + unique valid CAS"
+        : "unconfirmed PubChem candidates",
+      note:
+        (cas
+          ? "정확한 이름과 유일한 유효 CAS로 확인한 외부 DB 식별정보이며 논문 미보고(NR)를 바꾸지 않습니다. "
+          : "확정하지 않은 외부 DB 후보이며 논문 미보고(NR)를 바꾸지 않습니다. ") +
+        "CID는 PubChem 화합물 식별자이며 CAS 번호가 아닙니다. 염·수화물·이성질체·입자 형태를 하나로 합치지 않습니다. 복수 또는 이름 불일치 후보로 후속 규제 DB를 자동 조회하지 않습니다.",
     };
   }
   if (!cas) return { lookups, casMapping };
@@ -236,8 +438,19 @@ export async function lookupChemical(toxicant, lookup, signal) {
       : {
           status: property.status,
           reason: property.reason || "",
+          reason_code:
+            property.status === "error" ? "lookup_error" : property.reason_code,
           source_url: property.source_url,
           fetched: property.fetched,
+          ...(property.compound_candidates
+            ? {
+                compound_candidates: property.compound_candidates,
+                compound_candidate_count: property.compound_candidate_count,
+                compound_candidates_truncated:
+                  property.compound_candidates_truncated,
+              }
+            : {}),
+          ...lookupErrorFields(property),
         };
   return { cas, data, casMapping, lookups };
 }

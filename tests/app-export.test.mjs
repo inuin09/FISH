@@ -181,6 +181,190 @@ test("chemical form identity takes priority over a legacy common-name mapping", 
   assert.match(app.tabTox(d), /조회한 화학형태: Lead \(II\) nitrate/);
 });
 
+test("CAS candidates remain visible and exportable without becoming a confirmed identifier", () => {
+  const workspace = minimalWorkspace();
+  const paper = workspace.data["test-paper"];
+  paper.toxicants = [
+    {
+      id: "T1",
+      name: "Example substance",
+      cas: "NR",
+      cas_source: "unreported",
+    },
+  ];
+  paper.external_snapshot = {
+    casmap: {
+      "example substance": {
+        status: "check",
+        match_status: "ambiguous",
+        reason_code: "multiple_cas",
+        cas: "50-00-0",
+        candidates: ["50-00-0", "64-17-5"],
+        candidate_count: 2,
+        source: "PubChem exact synonym",
+        fetched: "2026-12-24",
+        source_url:
+          "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/1/synonyms/JSON",
+        candidate_details: [
+          {
+            cas: "50-00-0",
+            cid: 1,
+            name: "<Example>",
+            formula: "X",
+            exact_name_match: true,
+          },
+          {
+            cas: "64-17-5",
+            cid: 1,
+            name: "<Example>",
+            formula: "X",
+            exact_name_match: true,
+          },
+        ],
+      },
+    },
+  };
+  const app = harness(workspace),
+    d = app.S.data["test-paper"];
+  const before = JSON.stringify(d);
+  assert.equal(app.casInfo(d.toxicants[0], d).cas, "");
+  const html = app.tabTox(d);
+  assert.match(html, /CAS 후보 2개 · 미확정/);
+  assert.match(html, /50-00-0/);
+  assert.match(html, /64-17-5/);
+  assert.match(html, /PubChem CID/);
+  assert.match(html, /&lt;Example&gt;/);
+  assert.doesNotMatch(html, /출처끼리 CAS가 달라|<Example>/);
+  const tables = app.tables(allRows(app));
+  assertAligned(tables);
+  assert.equal(cell(tables.Toxicant, "cas"), "");
+  assert.equal(cell(tables.Toxicant, "cas_candidates"), "50-00-0; 64-17-5");
+  assert.match(
+    cell(tables.Toxicant, "cas_candidate_details"),
+    /CAS 50-00-0 · CID 1/,
+  );
+  assert.match(
+    cell(tables.Toxicant, "cas_candidate_details"),
+    /CAS 64-17-5 · CID 1/,
+  );
+  assert.equal(JSON.stringify(d), before);
+});
+
+test("CAS no-match and API errors have different display and export states", () => {
+  for (const [status, expected] of [
+    ["notfound", "CAS 후보 없음"],
+    ["error", "CAS 조회 오류"],
+  ]) {
+    const workspace = minimalWorkspace(),
+      paper = workspace.data["test-paper"];
+    paper.toxicants = [
+      { id: "T1", name: "Test toxicant", cas: "NR", cas_source: "unreported" },
+    ];
+    paper.external_snapshot = {
+      casmap: {
+        "test toxicant": {
+          status,
+          match_status: status,
+          candidates: [],
+          reason:
+            status === "error"
+              ? "응답을 확인하지 못했습니다."
+              : "CAS 동의어가 없습니다.",
+          ...(status === "error" ? { http_status: 503 } : {}),
+        },
+      },
+    };
+    const app = harness(workspace),
+      d = app.S.data["test-paper"];
+    const html = app.tabTox(d);
+    assert.ok(html.includes(expected));
+    assert.equal(html.includes("HTTP 503"), status === "error");
+    assert.equal(html.includes("CAS 조회 오류"), status === "error");
+    const toxicant = app.tables(allRows(app)).Toxicant;
+    assert.equal(cell(toxicant, "cas_match_status"), status);
+    assert.equal(cell(toxicant, "cas_candidates"), "");
+    assert.ok(cell(toxicant, "cas_check").includes(expected));
+  }
+});
+
+test("unconfirmed model CAS never joins another chemical's cached data", () => {
+  for (const status of ["error", "notfound", "check", null]) {
+    const workspace = minimalWorkspace(),
+      paper = workspace.data["test-paper"];
+    paper.toxicants = [
+      {
+        id: "T1",
+        name: "Unconfirmed substance",
+        cas: "50-00-0",
+        cas_source: "model",
+      },
+    ];
+    paper.external_snapshot = {
+      casmap: status
+        ? { "unconfirmed substance": { status, cas: "50-00-0" } }
+        : {},
+      enrich: {
+        "50-00-0": {
+          status: "ok",
+          formula: "UNRELATED_COMPOUND_SENTINEL",
+          cid: 1,
+        },
+      },
+    };
+    const app = harness(workspace),
+      d = app.S.data["test-paper"];
+    const before = JSON.stringify(d);
+    const info = app.casInfo(d.toxicants[0], d);
+    assert.equal(info.cas, "");
+    assert.equal(info.model_cas, "50-00-0");
+    const html = app.tabTox(d);
+    assert.match(html, /모델 제안 번호: 50-00-0/);
+    assert.doesNotMatch(html, /UNRELATED_COMPOUND_SENTINEL/);
+    const exported = app.tables(allRows(app));
+    assertAligned(exported);
+    assert.equal(cell(exported.Toxicant, "cas"), "");
+    assert.equal(cell(exported.Toxicant, "cas_model_proposal"), "50-00-0");
+    assert.equal(cell(exported.Toxicant, "db_formula"), undefined);
+    assert.equal(JSON.stringify(d), before);
+  }
+});
+
+test("legacy CAS and CID candidates are preserved and truncated searches are disclosed", () => {
+  for (const [candidates, expected, casList] of [
+    [["50-00-0", "64-17-5"], "CAS 후보 2개", "50-00-0; 64-17-5"],
+    [[101, 102], "물질 후보 2개", ""],
+  ]) {
+    const workspace = minimalWorkspace(),
+      paper = workspace.data["test-paper"];
+    paper.toxicants = [
+      { id: "T1", name: "Test toxicant", cas: "NR", cas_source: "unreported" },
+    ];
+    paper.external_snapshot = {
+      casmap: {
+        "test toxicant": {
+          status: "check",
+          match_status: "ambiguous",
+          candidates,
+          reason: "유일한 유효 CAS를 확인하지 못했습니다.",
+          candidates_truncated: true,
+        },
+      },
+    };
+    const app = harness(workspace),
+      d = app.S.data["test-paper"];
+    const html = app.tabTox(d);
+    assert.ok(html.includes(expected));
+    assert.match(html, /조회 한도로 후보 일부만 확인/);
+    assert.doesNotMatch(html, /유일한 유효 CAS를 확인하지 못/);
+    const toxicant = app.tables(allRows(app)).Toxicant;
+    assert.equal(cell(toxicant, "cas_candidates"), casList);
+    for (const candidate of candidates)
+      assert.ok(
+        cell(toxicant, "cas_candidate_details").includes(String(candidate)),
+      );
+  }
+});
+
 test("water quality uses explicit table units in display and Excel while preserving the original", () => {
   const workspace = minimalWorkspace();
   const paper = workspace.data["test-paper"];
