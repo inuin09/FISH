@@ -42,9 +42,20 @@ def download(url, path, refresh):
     if refresh or not valid_cache:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(path.suffix + ".part")
-        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "2", "--max-time", "120", url, "-o", str(temporary)], check=True)
+        headers_path = temporary.with_suffix(temporary.suffix + ".headers")
+        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "2", "--max-time", "120", "--dump-header", str(headers_path), url, "-o", str(temporary)], check=True)
         temporary.replace(path)
+        headers = {}
+        for line in headers_path.read_text().splitlines():
+            if line.startswith("HTTP/"):
+                headers = {}
+            elif ":" in line:
+                name, value = line.split(":", 1)
+                headers[name.lower()] = value.strip()
+        origin = {"etag": headers.get("etag"), "last_modified": headers.get("last-modified")}
+        headers_path.unlink()
     provenance = {"url": url, "file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size}
+    provenance.update({name: origin.get(name) for name in ["etag", "last_modified"]})
     origin_path.write_text(json.dumps(provenance) + "\n")
     return provenance
 
@@ -195,31 +206,60 @@ def main():
     parser.add_argument("--output-dir", type=pathlib.Path, default=BASE / "server/data/reference")
     parser.add_argument("--fishbase-version", default="26.06")
     parser.add_argument("--fao-version", default="2026.1.0")
+    parser.add_argument("--sealifebase-version")
+    parser.add_argument("--capture-version")
+    parser.add_argument("--aquaculture-version")
+    parser.add_argument("--versions-from", type=pathlib.Path, help="공식 목록 확인 계획 JSON을 사용합니다.")
     parser.add_argument("--refresh", action="store_true", help="버전 고정 원본도 다시 다운로드")
     args = parser.parse_args()
-    if not re.fullmatch(r"\d{2}\.\d{2}", args.fishbase_version) or not re.fullmatch(r"\d{4}\.\d+\.\d+", args.fao_version):
+    update_plan = None
+    if args.versions_from:
+        update_plan = json.loads(args.versions_from.read_text())
+        latest = update_plan["latest"]
+        if not all(latest[k]["status"] == "ok" for k in ["fishbase", "sealifebase", "production", "asfis"]):
+            parser.error("Official source version check did not succeed")
+        args.fishbase_version = latest["fishbase"]["version"]
+        args.sealifebase_version = latest["sealifebase"]["version"]
+        args.capture_version = latest["production"]["capture"]
+        args.aquaculture_version = latest["production"]["aquaculture"]
+    args.sealifebase_version = args.sealifebase_version or args.fishbase_version
+    args.capture_version = args.capture_version or args.fao_version
+    args.aquaculture_version = args.aquaculture_version or args.fao_version
+    if not all(re.fullmatch(r"\d{2}\.\d{2}", v) for v in [args.fishbase_version, args.sealifebase_version]) or not all(re.fullmatch(r"\d{4}\.\d+\.\d+", v) for v in [args.capture_version, args.aquaculture_version]):
         parser.error("Invalid dataset version")
+    args.fao_version = args.capture_version if args.capture_version == args.aquaculture_version else f"Capture {args.capture_version}; Aquaculture {args.aquaculture_version}"
+    database_versions = {"fb": args.fishbase_version, "slb": args.sealifebase_version}
+    production_versions = {"Capture": args.capture_version, "Aquaculture": args.aquaculture_version}
     sources = []
     for db in ["fb", "slb"]:
         for table in ["species", "stocks", "ecology"]:
-            url = f"https://data.source.coop/cboettig/fishbase/{db}/v{args.fishbase_version}/parquet/{table}.parquet"
+            url = f"https://data.source.coop/cboettig/fishbase/{db}/v{database_versions[db]}/parquet/{table}.parquet"
             sources.append(download(url, args.source_dir / f"{db}_{table}.parquet", args.refresh))
     for category in ["Capture", "Aquaculture"]:
-        filename = f"{category}_{args.fao_version}.zip"
+        filename = f"{category}_{production_versions[category]}.zip"
         sources.append(download(f"https://www.fao.org/fishery/static/Data/{filename}", args.source_dir / filename, args.refresh))
     sources.append(download("https://www.fao.org/fishery/static/ASFIS/ASFIS_sp.zip", args.source_dir / "ASFIS_current.zip", args.refresh))
+    if update_plan:
+        for source in sources:
+            expected = next((item for item in update_plan["sources"] if item["file"] == source["file"]), None)
+            if not expected or expected["url"] != source["url"]:
+                raise ValueError("Downloaded source does not match the official update plan")
+            if expected.get("etag") and source.get("etag") and expected["etag"] != source["etag"]:
+                raise ValueError("Source changed between metadata check and download; check again")
     index = collections.defaultdict(dict)
     connection = duckdb.connect()
     connection.execute("SET memory_limit='192MB'")
     connection.execute("SET threads=1")
-    counts = {prefix: fishbase(connection, args.source_dir, prefix, args.fishbase_version, index) for prefix in ["fb", "slb"]}
-    capture, capture_meta = production(args.source_dir / f"Capture_{args.fao_version}.zip", "Capture")
-    aquaculture, aqua_meta = production(args.source_dir / f"Aquaculture_{args.fao_version}.zip", "Aquaculture")
+    counts = {prefix: fishbase(connection, args.source_dir, prefix, database_versions[prefix], index) for prefix in ["fb", "slb"]}
+    capture, capture_meta = production(args.source_dir / f"Capture_{args.capture_version}.zip", "Capture")
+    aquaculture, aqua_meta = production(args.source_dir / f"Aquaculture_{args.aquaculture_version}.zip", "Aquaculture")
     with zipfile.ZipFile(args.source_dir / "ASFIS_current.zip") as archive:
         names = [n for n in archive.namelist() if n.endswith(".csv")]
         if len(names) != 1:
             raise ValueError("Expected one ASFIS CSV")
         asfis_version = names[0].removeprefix("ASFIS_sp_").removesuffix(".csv")
+        if update_plan and asfis_version != update_plan["latest"]["asfis"]["version"]:
+            raise ValueError("ASFIS changed between metadata check and download; retry with a new update plan")
         asfis_count = 0
         for row in csv_rows(archive, names[0]):
             name = row["Scientific_Name"]
@@ -236,11 +276,16 @@ def main():
     shard_meta = {}
     for shard, records in shards.items():
         payload = json.dumps(records, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        if len(payload) > 16 * 1024 * 1024:
+            raise ValueError("Reference shard exceeds the Render runtime memory bound")
         compressed = gzip.compress(payload, compresslevel=9, mtime=0)
         filename = f"references-{shard}.json.gz"
         (args.output_dir / filename).write_bytes(compressed)
         shard_meta[shard] = {"file": filename, "bytes": len(compressed), "uncompressed_bytes": len(payload), "records": len(records), "sha256": hashlib.sha256(compressed).hexdigest()}
     manifest = {"schema_version": 1, "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "fishbase_version": args.fishbase_version, "fao_version": args.fao_version, "asfis_version": asfis_version, "record_counts": {**counts, "asfis": asfis_count, "unique_names": len(index)}, "production": {"capture": capture_meta, "aquaculture": aqua_meta}, "sources": sources, "licenses": {"FishBase": {"name": "CC BY-NC 4.0", "url": FB_TERMS}, "SeaLifeBase": {"name": "CC BY-NC 4.0", "url": SLB_TERMS}, "FAO": {"name": "CC BY 4.0 + FAO statistical database terms", "url": FAO_TERMS}}, "modifications": "Selected structured fields, exact species names, species-in-general stocks only, last 10 reported years aggregated without overlapping species codes; no photographs, source descriptions or paper contents.", "shards": shard_meta}
+    manifest.update({"sealifebase_version": args.sealifebase_version, "capture_version": args.capture_version, "aquaculture_version": args.aquaculture_version})
+    if update_plan:
+        manifest["latest_check"] = {"checked_at": update_plan["checked_at"], "latest": update_plan["latest"]}
     (args.output_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps({"records": manifest["record_counts"], "compressed_bytes": sum(v["bytes"] for v in shard_meta.values()), "production": manifest["production"]}, ensure_ascii=False))
 

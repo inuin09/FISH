@@ -4,11 +4,12 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { referenceLookup } from "../server/providers-reference.mjs";
 
-const [appSource, statisticsSource, figuresSource] = await Promise.all(
-  ["app.js", "statistics.js", "figures.js"].map((file) =>
-    readFile(new URL(`../${file}`, import.meta.url), "utf8"),
-  ),
-);
+const [appSource, statisticsSource, figuresSource, extractionSource] =
+  await Promise.all(
+    ["app.js", "statistics.js", "figures.js", "extraction.js"].map((file) =>
+      readFile(new URL(`../${file}`, import.meta.url), "utf8"),
+    ),
+  );
 
 function harness(workspace) {
   // 초기 화면 이벤트/네트워크만 제외하고 실제 카드·내보내기 함수를 실행합니다.
@@ -44,9 +45,10 @@ function harness(workspace) {
   vm.runInContext("globalThis.window = globalThis;", context);
   vm.runInContext(statisticsSource, context);
   vm.runInContext(figuresSource, context);
+  vm.runInContext(extractionSource, context);
   vm.runInContext(
     appSource.slice(0, appSource.indexOf(marker)) +
-      "\n globalThis.__app = {S,hydrate,tables,spCols,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc};\n}",
+      "\n globalThis.__app = {S,hydrate,tables,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc};\n}",
     context,
   );
   const app = context.__app;
@@ -183,13 +185,26 @@ test("new reference shape renders and exports actual numeric values, zero and mi
     ...reference.data,
   };
   const app = harness(workspace);
-  assert.match(app.speciesCard("Oreochromis niloticus"), /13.5/);
-  assert.match(app.prodTable(reference.data.fao), /2024/);
+  assert.ok(
+    app
+      .speciesCard("Oreochromis niloticus")
+      .includes(reference.data.fishbase.version),
+  );
+  assert.ok(
+    app
+      .prodTable(reference.data.fao)
+      .includes(String(reference.data.fao.capture.year)),
+  );
+  // 최신판의 정당한 수치 수정을 허용하되, 0 경계값 보존은 명시한 입력으로 검증합니다.
+  app.S.species["oreochromis niloticus"].fishbase.depth_range = [0, 20];
   let result = app.tables(allRows(app));
   assertAligned(result);
   assert.equal(cell(result.Organism, "ext_fishbase_speccode"), 2);
   assert.equal(cell(result.Organism, "ext_fao_asfis"), "TLN");
-  assert.equal(cell(result.Organism, "ext_fao_capture_t"), "2024: 320384.318");
+  assert.equal(
+    cell(result.Organism, "ext_fao_capture_t"),
+    `${reference.data.fao.capture.year}: ${reference.data.fao.capture.world}`,
+  );
   assert.equal(cell(result.Organism, "ext_depth_range_m"), "0~20");
   const fb = app.S.species["oreochromis niloticus"].fishbase;
   delete fb.temp_min;
@@ -269,6 +284,14 @@ test("paper 88 legacy workspace and new live external response render and export
     ...(live.lookups || []),
     ...reference.lookups,
   ];
+  // 실제 외부 재조회처럼 논문별 조회본도 함께 갱신합니다. 공용 캐시 갱신만으로 원 논문을 바꾸지 않습니다.
+  updated.data[id].external_snapshot = structuredClone(live);
+  updated.data[id].external_snapshot.species ||= {};
+  Object.assign(
+    (updated.data[id].external_snapshot.species["oreochromis niloticus"] ||=
+      {}),
+    reference.data,
+  );
   const app = harness(updated);
   const result = app.tables(allRows(app));
   assertAligned(result);
@@ -289,5 +312,530 @@ test("paper 88 legacy workspace and new live external response render and export
     JSON.stringify(original),
     before,
     "original legacy export remains unchanged",
+  );
+});
+
+test("KOSIS group statistics retain scope, zeros, missing values and fallback provenance", () => {
+  const workspace = minimalWorkspace();
+  const kosis = {
+    scope: "statistical_variety_group",
+    group_label: "틸라피아(민물돔)",
+    group_note: "품종군 통계이며 개별 종 전체 생산량이 아님",
+    note: "총계와 어법은 합산하지 않음",
+    source_mode: "official_csv_snapshot",
+    snapshot_year: "2025",
+    snapshot_generated: "2026-11-30",
+    snapshot_downloaded: "2026-12-24",
+    source_url:
+      "https://kosis.kr/statisticsList/mass/mass_list.jsp?tbl_id=DT_1EW0004",
+    status: "ok",
+    live_status: "error",
+    live_reason: "API unavailable",
+    table_url:
+      "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1EW0004",
+    observations: [
+      {
+        TBL_ID: "DT_1EW0004",
+        PRD_DE: "2025",
+        C1_NM: "내수면어업",
+        C2_NM: "틸라피아",
+        DT: "0",
+        numeric_tonnes: 0,
+        UNIT_NM: "톤",
+      },
+      {
+        TBL_ID: "DT_1EW0004",
+        PRD_DE: "2024",
+        C1_NM: "내수면어업",
+        C2_NM: "틸라피아",
+        DT: "-",
+        numeric_tonnes: null,
+        UNIT_NM: "톤",
+      },
+    ],
+  };
+  workspace.species["oreochromis niloticus"] = { kosis };
+  const app = harness(workspace);
+  const tables = app.tables(allRows(app));
+  assertAligned(tables);
+  assert.equal(cell(tables.Organism, "ext_kosis_korea_t"), "");
+  assert.equal(
+    cell(tables["KOSIS groups"], "scope"),
+    "statistical_variety_group",
+  );
+  assert.equal(cell(tables["KOSIS groups"], "tonnes"), 0);
+  assert.equal(
+    tables["KOSIS groups"][2][tables["KOSIS groups"][0].indexOf("tonnes")],
+    "",
+  );
+  const html = app.kosisTable(kosis);
+  assert.match(html, /개별 종 생산량과 구분/);
+  assert.match(html, /공식 CSV 예비자료/);
+  assert.match(html, /2025년/);
+  assert.match(html, /API unavailable/);
+  assert.match(html, /생성일 2026-11-30/);
+  assert.match(html, /다운로드일 2026-12-24/);
+  assert.equal(
+    cell(tables["KOSIS groups"], "snapshot_generated"),
+    "2026-11-30",
+  );
+  assert.equal(
+    cell(tables["KOSIS groups"], "snapshot_downloaded"),
+    "2026-12-24",
+  );
+  assert.equal(cell(tables["KOSIS groups"], "source_url"), kosis.source_url);
+});
+
+test("EU law conditions and candidate-list gaps remain separate from GHS and export intact", async () => {
+  const { echaLookup } = await import("../server/providers-echa.mjs");
+  const eu = await echaLookup("7439-92-1");
+  const workspace = minimalWorkspace();
+  const paper = workspace.data["test-paper"];
+  paper.toxicants[0].cas = "7439-92-1";
+  paper.toxicants[0].name = "Lead";
+  workspace.enrich["7439-92-1"] = { status: "ok", cid: 5352425, ...eu.data };
+  const before = structuredClone(workspace);
+  const app = harness(workspace);
+  const tables = app.tables(allRows(app));
+  assertAligned(tables);
+  const exported = tables["EU regulations"];
+  assert.ok(exported.length > 3);
+  assert.match(exported.map((r) => r[8]).join("\n"), /0,05|0\.05/);
+  assert.ok(exported.some((r) => r[5] === "manual_check_required"));
+  assert.ok(exported.slice(1).every((r) => r[10] === true));
+  const html = app.tabTox(paper);
+  assert.match(html, /통합본 기준/);
+  assert.match(html, /REACH 제한 조건/);
+  assert.match(html, /SVHC 후보목록/);
+  assert.doesNotMatch(html, /현재 ECHA 규제 API는 연결되어 있지 않습니다/);
+  assert.deepEqual(workspace, before);
+});
+
+function snapshotFixture(value) {
+  const cas = "96180-79-9";
+  const species = "oreochromis niloticus";
+  return {
+    casmap: {
+      "test toxicant": {
+        status: "confirmed",
+        cas,
+        basis: `mapping-${value}`,
+        fetched: "2026-12-24",
+      },
+    },
+    enrich: {
+      [cas]: {
+        status: "ok",
+        cid: value,
+        formula: `formula-${value}`,
+        fetched: "2026-12-24",
+        vendors: [{ name: `vendor-${value}`, product_id: `product-${value}` }],
+        keco: {
+          status: "ok",
+          fetched: "2026-12-24",
+          records: [{ name_kor: `KECO-${value}`, classifications: [] }],
+        },
+        eu_regulatory: {
+          lists: {
+            clp_annex_vi: {
+              provider: "CLP",
+              status: "ok",
+              consolidation_date: "2026-12-01",
+              source_url: "https://eur-lex.europa.eu/",
+              records: [
+                {
+                  id: `entry-${value}`,
+                  full_entry_text: `conditions-${value}`,
+                  source_url: "https://eur-lex.europa.eu/",
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+    kosha: {
+      [cas]: {
+        status: "ok",
+        chem_id: `MSDS-${value}`,
+        name_kor: `name-${value}`,
+        fetched: "2026-12-24",
+      },
+    },
+    species: {
+      [species]: {
+        scientific_name_reported: "Oreochromis niloticus",
+        accepted_scientific_name: "Oreochromis niloticus",
+        sources: [`source-${value}`],
+        fishbase: {
+          db: "FishBase",
+          spec_code: value,
+          version: `version-${value}`,
+        },
+        fao: {
+          asfis_code: "TLN",
+          capture: {
+            year: 2025,
+            world: value,
+            korea: value,
+            top: [],
+            series: [],
+          },
+        },
+        photo: {
+          url: `https://example.org/photo-${value}.jpg`,
+          author: `author-${value}`,
+          page: `https://example.org/record-${value}`,
+          license: "CC BY 4.0",
+          source: "GBIF",
+        },
+        kosis: {
+          scope: "statistical_variety_group",
+          status: "ok",
+          source_mode: "live_api",
+          live_status: "ok",
+          group_label: "틸라피아",
+          group_note: "품종군 통계",
+          table_url: "https://kosis.kr/statHtml/statHtml.do?tblId=DT_1EW0004",
+          observations: [
+            {
+              TBL_ID: "DT_1EW0004",
+              PRD_DE: "2025",
+              C1_NM: "내수면어업",
+              C2_NM: "틸라피아",
+              DT: String(value),
+              numeric_tonnes: value,
+              UNIT_NM: "톤",
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
+test("per-paper snapshots keep identical taxa and chemicals independent from later global refreshes", () => {
+  const workspace = minimalWorkspace();
+  const original = structuredClone(workspace.data["test-paper"]);
+  original.toxicants[0].cas = "NR";
+  original.toxicants[0].cas_source = "unreported";
+  original.groups = [{ id: "G1", organism_id: "O1", toxicant_ids: ["T1"] }];
+  workspace.papers = {};
+  workspace.data = {};
+  workspace.rows = {};
+  for (const [id, value] of [
+    ["P1", 101],
+    ["P2", 202],
+    ["empty", null],
+    ["partial", null],
+    ["legacy", null],
+  ]) {
+    workspace.papers[id] = { id, title: id };
+    workspace.data[id] = structuredClone(original);
+    workspace.rows[id] = [];
+    if (value) workspace.data[id].external_snapshot = snapshotFixture(value);
+    else if (id === "empty") workspace.data[id].external_snapshot = {};
+    else if (id === "partial")
+      workspace.data[id].external_snapshot = {
+        casmap: snapshotFixture(1).casmap,
+        species: {},
+      };
+  }
+  Object.assign(workspace, snapshotFixture(999));
+  const app = harness(workspace);
+  const before = JSON.stringify(app.S.data);
+  app.S.sel = "P1";
+  app.S.grp = "G1";
+  app.S.krDate = "2000-01-01";
+  app.S.kr = new Map([
+    ["96180-79-9", ["96180-79-9", "Static global", "", [0]]],
+  ]);
+  app.S.krDict = [
+    ["STATIC-GLOBAL-REGULATION", "", "", "legacy-notice", "20000101"],
+  ];
+  const tables = app.tables(allRows(app));
+  assertAligned(tables);
+  const valueFor = (tableName, id, column) => {
+    const rows = tables[tableName];
+    return rows.find((row, index) => index && row[0] === id)?.[
+      rows[0].indexOf(column)
+    ];
+  };
+  for (const [id, value] of [
+    ["P1", 101],
+    ["P2", 202],
+    ["legacy", 999],
+  ]) {
+    assert.equal(valueFor("Toxicant", id, "db_pubchem_cid"), value);
+    assert.equal(valueFor("Toxicant", id, "kosha_chem_id"), `MSDS-${value}`);
+    assert.match(
+      valueFor("Toxicant", id, "vendors_pubchem"),
+      new RegExp(`vendor-${value}`),
+    );
+    assert.equal(valueFor("Organism", id, "ext_fishbase_speccode"), value);
+    assert.equal(
+      valueFor("Organism", id, "ext_fao_capture_t"),
+      `2025: ${value}`,
+    );
+    assert.equal(valueFor("KOSIS groups", id, "tonnes"), value);
+    assert.equal(
+      valueFor("EU regulations", id, "conditions_and_classification"),
+      `conditions-${value}`,
+    );
+  }
+  // 빈 하위 맵·조회본도 글로벌 값으로 채우지 않습니다.
+  for (const id of ["empty", "partial"]) {
+    assert.equal(valueFor("Toxicant", id, "db_pubchem_cid"), undefined);
+    assert.equal(valueFor("Toxicant", id, "kosha_chem_id"), "");
+    assert.equal(valueFor("Organism", id, "ext_fishbase_speccode"), "");
+    assert.equal(valueFor("KOSIS groups", id, "tonnes"), undefined);
+    assert.equal(
+      valueFor("EU regulations", id, "conditions_and_classification"),
+      undefined,
+    );
+    assert.equal(valueFor("Toxicant", id, "kr_regulation"), "");
+    assert.equal(valueFor("Toxicant", id, "kr_basis_date"), "");
+    assert.doesNotMatch(
+      app.tabTox(app.S.data[id]),
+      /formula-999|vendor-999|MSDS-999/,
+    );
+    assert.doesNotMatch(
+      app.speciesCard("Oreochromis niloticus", app.S.data[id]),
+      /version-999/,
+    );
+  }
+  assert.match(valueFor("Toxicant", "P1", "kr_regulation"), /KECO-101/);
+  assert.doesNotMatch(app.tabTox(app.S.data.P1), /STATIC-GLOBAL-REGULATION/);
+  assert.match(
+    valueFor("Toxicant", "legacy", "kr_regulation"),
+    /STATIC-GLOBAL-REGULATION/,
+  );
+  assert.equal(app.casInfo(original.toxicants[0], app.S.data.empty).cas, "");
+  assert.equal(
+    app.casInfo(original.toxicants[0], app.S.data.P1).m.basis,
+    "mapping-101",
+  );
+  assert.match(app.speciesCard("Oreochromis niloticus"), /version-101/);
+  assert.doesNotMatch(app.speciesCard("Oreochromis niloticus"), /version-999/);
+  assert.match(
+    app.photoFig("Oreochromis niloticus", app.S.data.P2),
+    /photo-202/,
+  );
+  assert.match(app.tabTox(app.S.data.P1), /formula-101/);
+  assert.match(app.tabExp(app.S.data.P1), /version-101/);
+  assert.match(app.tabSrc(app.S.data.P1, []), /CID 101/);
+  assert.ok(
+    tables.Evidence.some((row) => row[0] === "P1" && row.at(-1) === "CID 101"),
+  );
+  // 공용 캐시를 다시 바꿔도 이미 저장된 두 논문은 같은 값이어야 합니다.
+  Object.assign(app.S, snapshotFixture(888));
+  const again = app.tables(allRows(app));
+  assert.equal(
+    again["KOSIS groups"].find((row) => row[0] === "P1")[
+      again["KOSIS groups"][0].indexOf("tonnes")
+    ],
+    101,
+  );
+  assert.equal(JSON.stringify(app.S.data), before);
+});
+
+test("KOSIS method rows preserve their own source and expose partial requests without summing totals", () => {
+  const workspace = minimalWorkspace();
+  workspace.data["test-paper"].external_snapshot = snapshotFixture(101);
+  const k =
+    workspace.data["test-paper"].external_snapshot.species[
+      "oreochromis niloticus"
+    ].kosis;
+  k.method_status = "ok";
+  k.method_partial = true;
+  k.method_table_url = "https://kosis.kr/statHtml/statHtml.do?tblId=DT_1EW0005";
+  k.method_observations = [
+    { ...k.observations[0], TBL_ID: "DT_1EW0005", C3_NM: "양식" },
+  ];
+  const app = harness(workspace);
+  const tables = app.tables(allRows(app));
+  assertAligned(tables);
+  const rows = tables["KOSIS groups"];
+  const column = (key) => rows[0].indexOf(key);
+  assert.equal(rows[1][column("aggregation_role")], "fishery_variety_total");
+  assert.equal(rows[2][column("aggregation_role")], "method_detail");
+  assert.equal(rows[2][column("source_url")], k.method_table_url);
+  assert.equal(rows[2][column("method_partial")], true);
+  assert.equal(rows[2][column("method_status")], "ok");
+  assert.match(rows[2][column("aggregation_note")], /합산하지/);
+  const html = app.kosisTable(k);
+  assert.match(html, /일부 요청 실패/);
+  assert.match(html, /DT_1EW0005/);
+  k.method_observations = [];
+  k.method_status = "error";
+  assert.match(app.kosisTable(k), /어법 자료를 확인하지 못했습니다/);
+});
+
+test("domestic reference capture uses only paper or newly confirmed DB CAS and copies missing-list results", () => {
+  const app = harness(minimalWorkspace());
+  app.S.krDate = "2026-12-09";
+  app.S.krDict = [
+    [
+      "목록 분류",
+      "적용 물질",
+      "함량 0.1% 이상; 예외 있음",
+      "고시-1",
+      "20261209",
+    ],
+  ];
+  app.S.kr = new Map([
+    ["7439-92-1", ["7439-92-1", "납", "Lead", [0]]],
+    ["96180-79-9", ["96180-79-9", "확인 물질", "DB substance", [0]]],
+    ["50-00-0", ["50-00-0", "추정 물질", "Unconfirmed", [0]]],
+    ["7647-14-5", ["7647-14-5", "후보 물질", "Ambiguous", [0]]],
+  ]);
+  app.S.casmap["model estimate"] = { status: "confirmed", cas: "50-00-0" };
+  const d = {
+    toxicants: [
+      { name: "Paper lead", cas: "7439-92-1", cas_source: "paper" },
+      { name: "DB toxicant", cas: "NR", cas_source: "unreported" },
+      { name: "Model estimate", cas: "50-00-0", cas_source: "model" },
+      { name: "Ambiguous", cas: "NR", cas_source: "unreported" },
+      { name: "Missing in list", cas: "64-17-5", cas_source: "paper" },
+      { name: "Invalid CAS", cas: "50-00-1", cas_source: "paper" },
+    ],
+  };
+  const result = {
+    casmap: {
+      "db toxicant": { status: "confirmed", cas: "96180-79-9" },
+      ambiguous: { status: "check", cas: "7647-14-5" },
+    },
+  };
+  const before = JSON.stringify({ d, result });
+  const reference = app.captureDomesticReference(d, result);
+  assert.deepEqual(Object.keys(reference.by_cas).sort(), [
+    "64-17-5",
+    "7439-92-1",
+    "96180-79-9",
+  ]);
+  assert.equal(reference.source, "kr_reg.json");
+  assert.equal(reference.basis_date, "2026-12-09");
+  assert.equal(reference.by_cas["64-17-5"].none, true);
+  assert.equal(
+    reference.by_cas["7439-92-1"].types[0][2],
+    "함량 0.1% 이상; 예외 있음",
+  );
+  app.S.krDict[0][2] = "다른 기준";
+  assert.equal(
+    reference.by_cas["7439-92-1"].types[0][2],
+    "함량 0.1% 이상; 예외 있음",
+  );
+  assert.equal(JSON.stringify({ d, result }), before);
+});
+
+test("KR reference snapshots retain their own dates and conditions after the bundled list changes", () => {
+  const workspace = minimalWorkspace();
+  const original = structuredClone(workspace.data["test-paper"]);
+  workspace.papers = {};
+  workspace.data = {};
+  workspace.rows = {};
+  for (const id of ["older", "newer", "no-reference", "legacy"]) {
+    workspace.papers[id] = { id, title: id };
+    workspace.data[id] = structuredClone(original);
+    workspace.rows[id] = [];
+    if (id !== "legacy")
+      workspace.data[id].external_snapshot = snapshotFixture(101);
+  }
+  workspace.data.older.external_snapshot.domestic_reference = {
+    source: "kr_reg.json",
+    basis_date: "2025-01-01",
+    by_cas: {
+      "96180-79-9": {
+        kor: "옛 이름",
+        eng: "Old name",
+        types: [
+          [
+            "옛 분류",
+            "옛 대상",
+            "함량 0.1% 이상; 제외 조건",
+            "고시-OLD",
+            "20250101",
+          ],
+        ],
+      },
+    },
+  };
+  workspace.data.newer.external_snapshot.domestic_reference = {
+    source: "kr_reg.json",
+    basis_date: "2025-02-01",
+    by_cas: { "96180-79-9": { none: true } },
+  };
+  const app = harness(workspace);
+  const before = JSON.stringify(app.S.data);
+  app.S.krDate = "2026-12-09";
+  app.S.kr = new Map([
+    ["96180-79-9", ["96180-79-9", "Global name", "Global", [0]]],
+  ]);
+  app.S.krDict = [
+    [
+      "GLOBAL-CLASS",
+      "Global target",
+      "GLOBAL-CONDITION",
+      "global-notice",
+      "20261209",
+    ],
+  ];
+  const values = (table, id) => table.filter((row, i) => i && row[0] === id);
+  let result = app.tables(allRows(app));
+  assertAligned(result);
+  const table = result["KR reference"];
+  const col = (key) => table[0].indexOf(key);
+  const older = values(table, "older")[0];
+  const newer = values(table, "newer")[0];
+  assert.equal(older[col("basis_date")], "2025-01-01");
+  assert.equal(older[col("source")], "kr_reg.json");
+  assert.equal(older[col("source_mode")], "paper_snapshot");
+  assert.equal(older[col("conditions")], "함량 0.1% 이상; 제외 조건");
+  assert.equal(older[col("classification")], "옛 분류");
+  assert.equal(older[col("target_substance")], "옛 대상");
+  assert.equal(older[col("notice")], "고시-OLD");
+  assert.equal(older[col("notice_date")], "20250101");
+  assert.equal(newer[col("basis_date")], "2025-02-01");
+  assert.equal(newer[col("status")], "notfound");
+  assert.match(newer[col("note")], /미규제·안전을 의미하지 않음/);
+  assert.equal(values(table, "no-reference").length, 0);
+  assert.equal(
+    values(table, "legacy")[0][col("source_mode")],
+    "legacy_reference",
+  );
+  assert.equal(
+    values(table, "legacy")[0][col("conditions")],
+    "GLOBAL-CONDITION",
+  );
+  const oldHtml = app.tabTox(app.S.data.older);
+  assert.match(oldHtml, /기존 국내 목록 기준일 2025-01-01/);
+  assert.match(oldHtml, /함량 0.1% 이상; 제외 조건/);
+  assert.match(oldHtml, /KECO 실시간 조회와 구분/);
+  assert.doesNotMatch(oldHtml, /GLOBAL-CONDITION/);
+  assert.doesNotMatch(
+    app.tabTox(app.S.data["no-reference"]),
+    /기존 국내 목록 기준일|GLOBAL-CONDITION/,
+  );
+  assert.match(
+    app.tabTox(app.S.data.newer),
+    /국내 목록\(2025-02-01\)에서 이 CAS를 찾지 못했습니다/,
+  );
+  app.S.krDate = "2026-12-24";
+  app.S.krDict[0][2] = "REPLACED-GLOBAL-CONDITION";
+  result = app.tables(allRows(app));
+  assert.deepEqual(
+    values(result["KR reference"], "older"),
+    values(table, "older"),
+  );
+  assert.deepEqual(
+    values(result["KR reference"], "newer"),
+    values(table, "newer"),
+  );
+  assert.equal(JSON.stringify(app.S.data), before);
+  // KECO 값은 기존 목록에 의해 바뀌지 않고 원래의 별도 열에 남습니다.
+  const toxicantRows = result.Toxicant;
+  assert.match(
+    values(toxicantRows, "older")[0][toxicantRows[0].indexOf("kr_regulation")],
+    /KECO-101/,
   );
 });

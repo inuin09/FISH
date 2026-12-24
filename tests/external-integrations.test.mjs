@@ -204,7 +204,7 @@ test("KOSIS credential alone cannot invent a species production series", async (
   let calls = 0;
   const env = { KOSIS_API_KEY: "mock-kosis-key" };
   const result = await lookupKosis(
-    "Oreochromis niloticus",
+    "Unreviewed species",
     createLookup(async () => {
       calls++;
       return json([]);
@@ -405,7 +405,16 @@ test("GHS annotations retain origin and license while vendors remain product ref
   assert.equal(info.ghs.references[0].license_note, "Credit source");
   assert.equal(info.vendors[0].product_id, "TEST");
   assert.equal(info.vendors_status, "ok");
-  assert.equal(info.eu_status, "not_integrated");
+  assert.equal(info.eu_status, "notfound");
+  assert.equal(info.eu_regulatory.source_type, "official_consolidated_law_snapshot");
+  assert.equal(info.eu_regulatory.is_regulatory_decision, false);
+  assert.equal(info.eu_regulatory.candidate_list.status, "manual_check_required");
+  for (const list of Object.values(info.eu_regulatory.lists)) {
+    assert.equal(list.status, "notfound");
+    assert.match(list.source_url, /^https:\/\/eur-lex\.europa\.eu\//);
+    assert.match(list.snapshot_version, /^020(?:06R1907|08R1272)-\d{8}$/);
+    assert.match(list.reason, /규제 없음으로 해석할 수 없습니다/);
+  }
 });
 
 test("GBIF photo requires exact species identity and photo-specific open license", async () => {

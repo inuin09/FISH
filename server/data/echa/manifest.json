@@ -1,0 +1,946 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-23T17:37:53.221740+00:00",
+  "sources": {
+    "reach": {
+      "celex": "02006R1907-20260622",
+      "download_url": "https://publications.europa.eu/resource/celex/02006R1907-20260622",
+      "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02006R1907-20260622",
+      "retrieved_at": "2026-12-23T17:37:48.970244+00:00",
+      "source_zip_sha256": "16d2bc43e4e018a4bace6404acef9da30f4f9420ed194e07cf31b668a25768c0",
+      "consolidation_date": "20260622",
+      "production_date": "20260908",
+      "formex_last_modification_date": "20260908",
+      "amending_acts": [
+        {
+          "celex": "32007R1354",
+          "type": "MOD",
+          "act_date": "2007-11-15",
+          "oj_publication_date": "2007-11-22",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32007R1354"
+        },
+        {
+          "celex": "32008R0987",
+          "type": "MOD",
+          "act_date": "2008-10-08",
+          "oj_publication_date": "2008-10-09",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32008R0987"
+        },
+        {
+          "celex": "32008R1272",
+          "type": "MOD",
+          "act_date": "2008-12-16",
+          "oj_publication_date": "2008-12-31",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32008R1272"
+        },
+        {
+          "celex": "32009R0134",
+          "type": "MOD",
+          "act_date": "2009-02-16",
+          "oj_publication_date": "2009-02-17",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32009R0134"
+        },
+        {
+          "celex": "32009R0552",
+          "type": "MOD",
+          "act_date": "2009-06-22",
+          "oj_publication_date": "2009-06-26",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32009R0552"
+        },
+        {
+          "celex": "32010R0276",
+          "type": "MOD",
+          "act_date": "2010-03-31",
+          "oj_publication_date": "2010-04-01",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32010R0276"
+        },
+        {
+          "celex": "32010R0453",
+          "type": "MOD",
+          "act_date": "2010-05-20",
+          "oj_publication_date": "2010-05-31",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32010R0453"
+        },
+        {
+          "celex": "32011R0143",
+          "type": "MOD",
+          "act_date": "2011-02-17",
+          "oj_publication_date": "2011-02-18",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011R0143"
+        },
+        {
+          "celex": "32011R0207",
+          "type": "MOD",
+          "act_date": "2011-03-02",
+          "oj_publication_date": "2011-03-03",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011R0207"
+        },
+        {
+          "celex": "32011R0252",
+          "type": "MOD",
+          "act_date": "2011-03-15",
+          "oj_publication_date": "2011-03-16",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011R0252"
+        },
+        {
+          "celex": "32011R0253",
+          "type": "MOD",
+          "act_date": "2011-03-15",
+          "oj_publication_date": "2011-03-16",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011R0253"
+        },
+        {
+          "celex": "32011R0366",
+          "type": "MOD",
+          "act_date": "2011-04-14",
+          "oj_publication_date": "2011-04-15",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011R0366"
+        },
+        {
+          "celex": "32011R0494",
+          "type": "MOD",
+          "act_date": "2011-05-20",
+          "oj_publication_date": "2011-05-21",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011R0494"
+        },
+        {
+          "celex": "32012R0109",
+          "type": "MOD",
+          "act_date": "2012-02-09",
+          "oj_publication_date": "2012-02-10",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32012R0109"
+        },
+        {
+          "celex": "32012R0125",
+          "type": "MOD",
+          "act_date": "2012-02-14",
+          "oj_publication_date": "2012-02-15",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32012R0125"
+        },
+        {
+          "celex": "32012R0412",
+          "type": "MOD",
+          "act_date": "2012-05-15",
+          "oj_publication_date": "2012-05-16",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32012R0412"
+        },
+        {
+          "celex": "32012R0835",
+          "type": "MOD",
+          "act_date": "2012-09-18",
+          "oj_publication_date": "2012-09-19",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32012R0835"
+        },
+        {
+          "celex": "32012R0836",
+          "type": "MOD",
+          "act_date": "2012-09-18",
+          "oj_publication_date": "2012-09-19",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32012R0836"
+        },
+        {
+          "celex": "32012R0847",
+          "type": "MOD",
+          "act_date": "2012-09-19",
+          "oj_publication_date": "2012-09-20",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32012R0847"
+        },
+        {
+          "celex": "32012R0848",
+          "type": "MOD",
+          "act_date": "2012-09-19",
+          "oj_publication_date": "2012-09-20",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32012R0848"
+        },
+        {
+          "celex": "32013R0126",
+          "type": "MOD",
+          "act_date": "2013-02-13",
+          "oj_publication_date": "2013-02-14",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R0126"
+        },
+        {
+          "celex": "32013R0348",
+          "type": "MOD",
+          "act_date": "2013-04-17",
+          "oj_publication_date": "2013-04-18",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R0348"
+        },
+        {
+          "celex": "32013R0517",
+          "type": "MOD",
+          "act_date": "2013-05-13",
+          "oj_publication_date": "2013-06-10",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R0517"
+        },
+        {
+          "celex": "32013R1272",
+          "type": "MOD",
+          "act_date": "2013-12-06",
+          "oj_publication_date": "2013-12-07",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R1272"
+        },
+        {
+          "celex": "32014R0301",
+          "type": "MOD",
+          "act_date": "2014-03-25",
+          "oj_publication_date": "2014-03-26",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32014R0301"
+        },
+        {
+          "celex": "32014R0317",
+          "type": "MOD",
+          "act_date": "2014-03-27",
+          "oj_publication_date": "2014-03-28",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32014R0317"
+        },
+        {
+          "celex": "32014R0474",
+          "type": "MOD",
+          "act_date": "2014-05-08",
+          "oj_publication_date": "2014-05-09",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32014R0474"
+        },
+        {
+          "celex": "32014R0895",
+          "type": "MOD",
+          "act_date": "2014-08-14",
+          "oj_publication_date": "2014-08-19",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32014R0895"
+        },
+        {
+          "celex": "32015R0282",
+          "type": "MOD",
+          "act_date": "2015-02-20",
+          "oj_publication_date": "2015-02-21",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32015R0282"
+        },
+        {
+          "celex": "32015R0326",
+          "type": "MOD",
+          "act_date": "2015-03-02",
+          "oj_publication_date": "2015-03-03",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32015R0326"
+        },
+        {
+          "celex": "32015R0628",
+          "type": "MOD",
+          "act_date": "2015-04-22",
+          "oj_publication_date": "2015-04-23",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32015R0628"
+        },
+        {
+          "celex": "32015R0830",
+          "type": "MOD",
+          "act_date": "2015-05-28",
+          "oj_publication_date": "2015-05-29",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32015R0830"
+        },
+        {
+          "celex": "32015R1494",
+          "type": "MOD",
+          "act_date": "2015-09-04",
+          "oj_publication_date": "2015-09-05",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32015R1494"
+        },
+        {
+          "celex": "32016R0026",
+          "type": "MOD",
+          "act_date": "2016-01-13",
+          "oj_publication_date": "2016-01-14",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0026"
+        },
+        {
+          "celex": "32016R0217",
+          "type": "MOD",
+          "act_date": "2016-02-16",
+          "oj_publication_date": "2016-02-17",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0217"
+        },
+        {
+          "celex": "32016R0863",
+          "type": "MOD",
+          "act_date": "2016-05-31",
+          "oj_publication_date": "2016-06-01",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0863"
+        },
+        {
+          "celex": "32016R1005",
+          "type": "MOD",
+          "act_date": "2016-06-22",
+          "oj_publication_date": "2016-06-23",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R1005"
+        },
+        {
+          "celex": "32016R1017",
+          "type": "MOD",
+          "act_date": "2016-06-23",
+          "oj_publication_date": "2016-06-24",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R1017"
+        },
+        {
+          "celex": "32016R1688",
+          "type": "MOD",
+          "act_date": "2016-09-20",
+          "oj_publication_date": "2016-09-21",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R1688"
+        },
+        {
+          "celex": "32016R2235",
+          "type": "MOD",
+          "act_date": "2016-12-12",
+          "oj_publication_date": "2016-12-13",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R2235"
+        },
+        {
+          "celex": "32017R0227",
+          "type": "MOD",
+          "act_date": "2017-02-09",
+          "oj_publication_date": "2017-02-10",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32017R0227"
+        },
+        {
+          "celex": "32017R0706",
+          "type": "MOD",
+          "act_date": "2017-04-19",
+          "oj_publication_date": "2017-04-20",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32017R0706"
+        },
+        {
+          "celex": "32017R0999",
+          "type": "MOD",
+          "act_date": "2017-06-13",
+          "oj_publication_date": "2017-06-14",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32017R0999"
+        },
+        {
+          "celex": "32017R1000",
+          "type": "MOD",
+          "act_date": "2017-06-13",
+          "oj_publication_date": "2017-06-14",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32017R1000"
+        },
+        {
+          "celex": "32017R1510",
+          "type": "MOD",
+          "act_date": "2017-08-30",
+          "oj_publication_date": "2017-08-31",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32017R1510"
+        },
+        {
+          "celex": "32018R0035",
+          "type": "MOD",
+          "act_date": "2018-01-10",
+          "oj_publication_date": "2018-01-11",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R0035"
+        },
+        {
+          "celex": "32018R0588",
+          "type": "MOD",
+          "act_date": "2018-04-18",
+          "oj_publication_date": "2018-04-19",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R0588"
+        },
+        {
+          "celex": "32018R0589",
+          "type": "MOD",
+          "act_date": "2018-04-18",
+          "oj_publication_date": "2018-04-19",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R0589"
+        },
+        {
+          "celex": "32018R0675",
+          "type": "MOD",
+          "act_date": "2018-05-02",
+          "oj_publication_date": "2018-05-04",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R0675"
+        },
+        {
+          "celex": "32018R1513",
+          "type": "MOD",
+          "act_date": "2018-10-10",
+          "oj_publication_date": "2018-10-12",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R1513"
+        },
+        {
+          "celex": "32018R1881",
+          "type": "MOD",
+          "act_date": "2018-12-03",
+          "oj_publication_date": "2018-12-04",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R1881"
+        },
+        {
+          "celex": "32018R2005",
+          "type": "MOD",
+          "act_date": "2018-12-17",
+          "oj_publication_date": "2018-12-18",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R2005"
+        },
+        {
+          "celex": "32019R0957",
+          "type": "MOD",
+          "act_date": "2019-06-11",
+          "oj_publication_date": "2019-06-12",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32019R0957"
+        },
+        {
+          "celex": "32019R1148",
+          "type": "MOD",
+          "act_date": "2019-06-20",
+          "oj_publication_date": "2019-07-11",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32019R1148"
+        },
+        {
+          "celex": "32019R1691",
+          "type": "MOD",
+          "act_date": "2019-10-09",
+          "oj_publication_date": "2019-10-10",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32019R1691"
+        },
+        {
+          "celex": "32020R0171",
+          "type": "MOD",
+          "act_date": "2020-02-06",
+          "oj_publication_date": "2020-02-07",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R0171"
+        },
+        {
+          "celex": "32020R0507",
+          "type": "MOD",
+          "act_date": "2020-04-07",
+          "oj_publication_date": "2020-04-08",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R0507"
+        },
+        {
+          "celex": "32020R0878",
+          "type": "MOD",
+          "act_date": "2020-06-18",
+          "oj_publication_date": "2020-06-26",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R0878"
+        },
+        {
+          "celex": "32020R1149",
+          "type": "MOD",
+          "act_date": "2020-08-03",
+          "oj_publication_date": "2020-08-04",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R1149"
+        },
+        {
+          "celex": "32020R2081",
+          "type": "MOD",
+          "act_date": "2020-12-14",
+          "oj_publication_date": "2020-12-15",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R2081"
+        },
+        {
+          "celex": "32020R2096",
+          "type": "MOD",
+          "act_date": "2020-12-15",
+          "oj_publication_date": "2020-12-16",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R2096"
+        },
+        {
+          "celex": "32020R2160",
+          "type": "MOD",
+          "act_date": "2020-12-18",
+          "oj_publication_date": "2020-12-21",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R2160"
+        },
+        {
+          "celex": "32021R0057",
+          "type": "MOD",
+          "act_date": "2021-01-25",
+          "oj_publication_date": "2021-01-26",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R0057"
+        },
+        {
+          "celex": "32021R0979",
+          "type": "MOD",
+          "act_date": "2021-06-17",
+          "oj_publication_date": "2021-06-18",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R0979"
+        },
+        {
+          "celex": "32021R1199",
+          "type": "MOD",
+          "act_date": "2021-07-20",
+          "oj_publication_date": "2021-07-21",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R1199"
+        },
+        {
+          "celex": "32021R1297",
+          "type": "MOD",
+          "act_date": "2021-08-04",
+          "oj_publication_date": "2021-08-05",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R1297"
+        },
+        {
+          "celex": "32021R2030",
+          "type": "MOD",
+          "act_date": "2021-11-19",
+          "oj_publication_date": "2021-11-22",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R2030"
+        },
+        {
+          "celex": "32021R2045",
+          "type": "MOD",
+          "act_date": "2021-11-23",
+          "oj_publication_date": "2021-11-24",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R2045"
+        },
+        {
+          "celex": "32021R2204",
+          "type": "MOD",
+          "act_date": "2021-12-13",
+          "oj_publication_date": "2021-12-14",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R2204"
+        },
+        {
+          "celex": "32022R0477",
+          "type": "MOD",
+          "act_date": "2022-03-24",
+          "oj_publication_date": "2022-03-25",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32022R0477"
+        },
+        {
+          "celex": "32022R0586",
+          "type": "MOD",
+          "act_date": "2022-04-08",
+          "oj_publication_date": "2022-04-11",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32022R0586"
+        },
+        {
+          "celex": "32023R0923",
+          "type": "MOD",
+          "act_date": "2023-05-03",
+          "oj_publication_date": "2023-05-08",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023R0923"
+        },
+        {
+          "celex": "32023R1132",
+          "type": "MOD",
+          "act_date": "2023-06-08",
+          "oj_publication_date": "2023-06-09",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023R1132"
+        },
+        {
+          "celex": "32023R1464",
+          "type": "MOD",
+          "act_date": "2023-07-14",
+          "oj_publication_date": "2023-07-17",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023R1464"
+        },
+        {
+          "celex": "32023R2055",
+          "type": "MOD",
+          "act_date": "2023-09-25",
+          "oj_publication_date": "2023-09-27",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023R2055"
+        },
+        {
+          "celex": "32023R2482",
+          "type": "MOD",
+          "act_date": "2023-11-13",
+          "oj_publication_date": "2023-11-14",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023R2482"
+        },
+        {
+          "celex": "32024R1328",
+          "type": "MOD",
+          "act_date": "2024-05-16",
+          "oj_publication_date": "2024-05-17",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R1328"
+        },
+        {
+          "celex": "32024R2462",
+          "type": "MOD",
+          "act_date": "2024-09-19",
+          "oj_publication_date": "2024-09-20",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R2462"
+        },
+        {
+          "celex": "32024R2929",
+          "type": "MOD",
+          "act_date": "2024-11-27",
+          "oj_publication_date": "2024-11-28",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R2929"
+        },
+        {
+          "celex": "32025R0660",
+          "type": "MOD",
+          "act_date": "2025-04-01",
+          "oj_publication_date": "2025-04-02",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32025R0660"
+        },
+        {
+          "celex": "32025R1090",
+          "type": "MOD",
+          "act_date": "2025-06-02",
+          "oj_publication_date": "2025-06-03",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32025R1090"
+        },
+        {
+          "celex": "32025R1731",
+          "type": "MOD",
+          "act_date": "2025-08-08",
+          "oj_publication_date": "2025-08-11",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32025R1731"
+        },
+        {
+          "celex": "32025R1988",
+          "type": "MOD",
+          "act_date": "2025-10-02",
+          "oj_publication_date": "2025-10-03",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32025R1988"
+        },
+        {
+          "celex": "32026R0859",
+          "type": "MOD",
+          "act_date": "2026-04-20",
+          "oj_publication_date": "2026-04-21",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32026R0859"
+        },
+        {
+          "celex": "32026R1168",
+          "type": "MOD",
+          "act_date": "2026-06-01",
+          "oj_publication_date": "2026-06-02",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32026R1168"
+        }
+      ],
+      "deleted_history_blocks_removed": 419,
+      "records": 1961,
+      "excluded": {
+        "annex_xiv_without_explicit_cas": 6,
+        "annex_xvii_without_explicit_cas": 21
+      },
+      "version_discovery": {
+        "selected_celex": "02006R1907-20260622",
+        "consolidation_start_date": "2026-06-22",
+        "document_date": "2026-06-22",
+        "candidate_count": 69,
+        "future_versions_excluded": [],
+        "as_of": "2026-12-23",
+        "http_status": "200",
+        "content_type": "application/sparql-results+json",
+        "response_bytes": "16269",
+        "source_url": "https://publications.europa.eu/webapi/rdf/sparql",
+        "checked_at": "2026-12-23T17:37:45.101964+00:00",
+        "method": "CELLAR SPARQL dated consolidated CELEX",
+        "query": "PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>\nPREFIX bif: <bif:>\nSELECT DISTINCT ?celex ?date WHERE {\n  ?work cdm:resource_legal_id_celex ?celex .\n  ?celex bif:contains \"'02006R1907'\" .\n  FILTER(REGEX(STR(?celex), '^02006R1907-[0-9]{8}$'))\n  OPTIONAL { ?work cdm:work_date_document ?date }\n} ORDER BY DESC(?celex) LIMIT 500\n",
+        "response_sha256": "fef81d92f2cf075d2091dfdd4eb0dae360aa0dcb4dc6d69925145476c01e6388"
+      }
+    },
+    "clp": {
+      "celex": "02008R1272-20260701",
+      "download_url": "https://publications.europa.eu/resource/celex/02008R1272-20260701",
+      "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02008R1272-20260701",
+      "retrieved_at": "2026-12-23T17:37:53.217582+00:00",
+      "source_zip_sha256": "126eb46c75f40706ae9d2f2cc466bb2972393031ab05cd6b9438f7984a40f453",
+      "consolidation_date": "20260701",
+      "production_date": "20260410",
+      "formex_last_modification_date": "20250922",
+      "amending_acts": [
+        {
+          "celex": "32009R0790",
+          "type": "MOD",
+          "act_date": "2009-08-10",
+          "oj_publication_date": "2009-09-05",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32009R0790"
+        },
+        {
+          "celex": "32011R0286",
+          "type": "MOD",
+          "act_date": "2011-03-10",
+          "oj_publication_date": "2011-03-30",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011R0286"
+        },
+        {
+          "celex": "32012R0618",
+          "type": "MOD",
+          "act_date": "2012-07-10",
+          "oj_publication_date": "2012-07-11",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32012R0618"
+        },
+        {
+          "celex": "32013R0487",
+          "type": "MOD",
+          "act_date": "2013-05-08",
+          "oj_publication_date": "2013-06-01",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R0487"
+        },
+        {
+          "celex": "32013R0517",
+          "type": "MOD",
+          "act_date": "2013-05-13",
+          "oj_publication_date": "2013-06-10",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R0517"
+        },
+        {
+          "celex": "32013R0758",
+          "type": "MOD",
+          "act_date": "2013-08-07",
+          "oj_publication_date": "2013-08-10",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R0758"
+        },
+        {
+          "celex": "32013R0944",
+          "type": "MOD",
+          "act_date": "2013-10-02",
+          "oj_publication_date": "2013-10-03",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R0944"
+        },
+        {
+          "celex": "32014R0605",
+          "type": "MOD",
+          "act_date": "2014-06-05",
+          "oj_publication_date": "2014-06-06",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32014R0605"
+        },
+        {
+          "celex": "32015R0491",
+          "type": "MOD",
+          "act_date": "2015-03-23",
+          "oj_publication_date": "2015-03-24",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32015R0491"
+        },
+        {
+          "celex": "32014R1297",
+          "type": "MOD",
+          "act_date": "2014-12-05",
+          "oj_publication_date": "2014-12-06",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32014R1297"
+        },
+        {
+          "celex": "32015R1221",
+          "type": "MOD",
+          "act_date": "2015-07-24",
+          "oj_publication_date": "2015-07-25",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32015R1221"
+        },
+        {
+          "celex": "32016R0918",
+          "type": "MOD",
+          "act_date": "2016-05-19",
+          "oj_publication_date": "2016-06-14",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0918"
+        },
+        {
+          "celex": "32016R1179",
+          "type": "MOD",
+          "act_date": "2016-07-19",
+          "oj_publication_date": "2016-07-20",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R1179"
+        },
+        {
+          "celex": "32017R0542",
+          "type": "MOD",
+          "act_date": "2017-03-22",
+          "oj_publication_date": "2017-03-23",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32017R0542"
+        },
+        {
+          "celex": "32017R0776",
+          "type": "MOD",
+          "act_date": "2017-05-04",
+          "oj_publication_date": "2017-05-05",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32017R0776"
+        },
+        {
+          "celex": "32018R0669",
+          "type": "MOD",
+          "act_date": "2018-04-16",
+          "oj_publication_date": "2018-05-04",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R0669"
+        },
+        {
+          "celex": "52018XC0709(01)",
+          "type": "MOD",
+          "act_date": "2018-07-09",
+          "oj_publication_date": "2018-07-09",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:52018XC0709(01)"
+        },
+        {
+          "celex": "32018R1480",
+          "type": "MOD",
+          "act_date": "2018-10-04",
+          "oj_publication_date": "2018-10-05",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R1480"
+        },
+        {
+          "celex": "32019R0521",
+          "type": "MOD",
+          "act_date": "2019-03-27",
+          "oj_publication_date": "2019-03-28",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32019R0521"
+        },
+        {
+          "celex": "32019R1243",
+          "type": "MOD",
+          "act_date": "2019-06-20",
+          "oj_publication_date": "2019-07-25",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32019R1243"
+        },
+        {
+          "celex": "32020R0011",
+          "type": "MOD",
+          "act_date": "2019-10-29",
+          "oj_publication_date": "2020-01-10",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R0011"
+        },
+        {
+          "celex": "32020R0217",
+          "type": "MOD",
+          "act_date": "2019-10-04",
+          "oj_publication_date": "2020-02-18",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R0217"
+        },
+        {
+          "celex": "32020R1182",
+          "type": "MOD",
+          "act_date": "2020-05-19",
+          "oj_publication_date": "2020-08-11",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R1182"
+        },
+        {
+          "celex": "32020R1413",
+          "type": "MOD",
+          "act_date": "2020-06-29",
+          "oj_publication_date": "2020-10-08",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R1413"
+        },
+        {
+          "celex": "32020R1676",
+          "type": "MOD",
+          "act_date": "2020-08-31",
+          "oj_publication_date": "2020-11-13",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R1676"
+        },
+        {
+          "celex": "32020R1677",
+          "type": "MOD",
+          "act_date": "2020-08-31",
+          "oj_publication_date": "2020-11-13",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32020R1677"
+        },
+        {
+          "celex": "32021R0643",
+          "type": "MOD",
+          "act_date": "2021-02-03",
+          "oj_publication_date": "2021-04-20",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R0643"
+        },
+        {
+          "celex": "32021R0797",
+          "type": "MOD",
+          "act_date": "2021-03-08",
+          "oj_publication_date": "2021-05-19",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R0797"
+        },
+        {
+          "celex": "32021R0849",
+          "type": "MOD",
+          "act_date": "2021-03-11",
+          "oj_publication_date": "2021-05-28",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R0849"
+        },
+        {
+          "celex": "32021R1962",
+          "type": "MOD",
+          "act_date": "2021-08-12",
+          "oj_publication_date": "2021-11-12",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32021R1962"
+        },
+        {
+          "celex": "32022R0692",
+          "type": "MOD",
+          "act_date": "2022-02-16",
+          "oj_publication_date": "2022-05-03",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32022R0692"
+        },
+        {
+          "celex": "32023R0707",
+          "type": "MOD",
+          "act_date": "2022-12-19",
+          "oj_publication_date": "2023-03-31",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023R0707"
+        },
+        {
+          "celex": "32023R1434",
+          "type": "MOD",
+          "act_date": "2023-04-25",
+          "oj_publication_date": "2023-07-11",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023R1434"
+        },
+        {
+          "celex": "32023R1435",
+          "type": "MOD",
+          "act_date": "2023-05-02",
+          "oj_publication_date": "2023-07-11",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023R1435"
+        },
+        {
+          "celex": "32024R0197",
+          "type": "MOD",
+          "act_date": "2023-10-19",
+          "oj_publication_date": "2024-01-05",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R0197"
+        },
+        {
+          "celex": "32024R2564",
+          "type": "MOD",
+          "act_date": "2024-06-19",
+          "oj_publication_date": "2024-09-30",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R2564"
+        },
+        {
+          "celex": "32024R2865",
+          "type": "MOD",
+          "act_date": "2024-10-23",
+          "oj_publication_date": "2024-11-20",
+          "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R2865"
+        }
+      ],
+      "deleted_history_blocks_removed": 925,
+      "records": 3839,
+      "excluded": {
+        "clp_without_explicit_cas": 581
+      },
+      "version_discovery": {
+        "selected_celex": "02008R1272-20260701",
+        "consolidation_start_date": "2026-07-01",
+        "document_date": "2026-07-01",
+        "candidate_count": 33,
+        "future_versions_excluded": [
+          "02008R1272-20270101",
+          "02008R1272-20270201"
+        ],
+        "as_of": "2026-12-23",
+        "http_status": "200",
+        "content_type": "application/sparql-results+json",
+        "response_bytes": "7845",
+        "source_url": "https://publications.europa.eu/webapi/rdf/sparql",
+        "checked_at": "2026-12-23T17:37:46.323249+00:00",
+        "method": "CELLAR SPARQL dated consolidated CELEX",
+        "query": "PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>\nPREFIX bif: <bif:>\nSELECT DISTINCT ?celex ?date WHERE {\n  ?work cdm:resource_legal_id_celex ?celex .\n  ?celex bif:contains \"'02008R1272'\" .\n  FILTER(REGEX(STR(?celex), '^02008R1272-[0-9]{8}$'))\n  OPTIONAL { ?work cdm:work_date_document ?date }\n} ORDER BY DESC(?celex) LIMIT 500\n",
+        "response_sha256": "040bb4c54495fba18d801fb2e2b1cebacef6868c9c4b474c6f2bcc746ec606d6"
+      }
+    }
+  },
+  "records": 5800,
+  "cas_count": 4293,
+  "license": "EU consolidated texts: CC BY 4.0; source attribution and transformation indicated",
+  "license_url": "https://eur-lex.europa.eu/content/legal-notice/legal-notice.html",
+  "attribution": "© European Union; source: EUR-Lex/CELLAR",
+  "transformation": "DELETED Formex history removed; active identifier-column CAS indexed; row spans expanded; complete row text/footnotes retained; no applicability decision",
+  "coverage": "Explicit CAS only; group entries, synonyms, hydrates, mixtures, particle forms and other EU laws are not exhaustively resolved",
+  "freshness": "Dated consolidation snapshot; public GitHub Actions is configured to check CELLAR CELEX versions and ZIP fingerprints weekly. Actual check success/time is in the Actions report; runtime is not live legal advice.",
+  "date_semantics": {
+    "consolidation_date": "Formex START.DATE, validated against CELEX and CELLAR document date; not every provision's application date",
+    "production_date": "Formex CONSLEG.DATE, XML production date; not legal applicability",
+    "formex_last_modification_date": "Formex DATE.LAST.MOD metadata; not automatically the date of an amending act",
+    "amending_acts": "Act adoption/document date and Official Journal publication date from BIB.DATA; entry into force and transitional/application dates require the individual act and provision"
+  },
+  "candidate_list_status": "manual_check_required",
+  "candidate_list_reason": "ECHA public page returned 403; database replication conditions require separate review. No bypass or bulk replication performed."
+}

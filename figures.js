@@ -1,13 +1,13 @@
 /*
  * Figure 원본 영역과 그래프 판독값을 다루는 브라우저 공용 도우미입니다.
- * PDF에 독립 이미지 객체가 있으면 그 경계를 우선 사용합니다. 벡터 그래프나
- * 여러 이미지로 조립한 그림은 확신할 수 없으므로 원본 페이지를 보존합니다.
+ * PDF에 독립 이미지 객체가 있으면 그 경계를 우선 사용합니다. 벡터/복수 패널은
+ * 실제 그리기 경계·텍스트·캡션으로 범위를 확인하고 모호하면 페이지를 보존합니다.
  * 영역 검출·모델 판독은 사람의 검증을 대신하지 않습니다.
  */
 (function (root) {
   "use strict";
 
-  const VERSION = "2026-12-24.2";
+  const VERSION = "2026-12-24.3";
   const IDENTITY = [1, 0, 0, 1, 0, 0];
   const LIMITS = Object.freeze({
     panels: 16,
@@ -98,6 +98,245 @@
     ]);
   }
 
+  const unionBox = (boxes) => [
+    Math.min(...boxes.map((b) => b[0])),
+    Math.min(...boxes.map((b) => b[1])),
+    Math.max(...boxes.map((b) => b[2])),
+    Math.max(...boxes.map((b) => b[3])),
+  ];
+  const intersects = (a, b) =>
+    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+  function paddedBox(box, pixels, viewport) {
+    return box.map((v, i) =>
+      clamp(
+        v +
+          ((i < 2 ? -1 : 1) * pixels) /
+            (i % 2 ? viewport.height : viewport.width),
+      ),
+    );
+  }
+  function pointsBox(points, matrix, viewport) {
+    if (
+      !points.length ||
+      points.some((point) => point.some((n) => !Number.isFinite(n)))
+    )
+      return null;
+    const m = multiply(viewport.transform, matrix);
+    const projected = points.map(([x, y]) => transformPoint(m, x, y));
+    return [
+      Math.min(...projected.map((p) => p[0])) / viewport.width,
+      Math.min(...projected.map((p) => p[1])) / viewport.height,
+      Math.max(...projected.map((p) => p[0])) / viewport.width,
+      Math.max(...projected.map((p) => p[1])) / viewport.height,
+    ];
+  }
+
+  /** PDF.js 공개 경로 연산자를 읽습니다. 곡선의 제어점까지 포함해 축/글자를 자르지 않습니다. */
+  function graphicsFromOperators(operators, viewport, OPS = {}) {
+    const names = new Map(
+      Object.entries(OPS).map(([key, value]) => [value, key]),
+    );
+    // PDF.js 3.x의 공개 OPS 경로 번호입니다. 문자열 연산자도 테스트/감사에서 지원합니다.
+    const paths = {
+      13: "moveTo",
+      14: "lineTo",
+      15: "curveTo",
+      16: "curveTo2",
+      17: "curveTo3",
+      18: "closePath",
+      19: "rectangle",
+    };
+    const marks = [],
+      warnings = [],
+      stack = [];
+    let state = {
+      matrix: IDENTITY.slice(),
+      lineWidth: 1,
+      miter: 10,
+      clip: [0, 0, 1, 1],
+    };
+    let path = null,
+      pendingClip = null;
+    const save = () =>
+      stack.push({
+        ...state,
+        matrix: state.matrix.slice(),
+        clip: state.clip.slice(),
+      });
+    const restore = () => {
+      if (stack.length) state = stack.pop();
+      else warnings.push("PDF 그리기 저장/복원 구조가 맞지 않습니다.");
+    };
+    const add = (box, kind, index, padding = 0) => {
+      if (!box || marks.length >= 50000) {
+        warnings.push("그리기 경계가 없거나 처리 한도를 초과했습니다.");
+        return;
+      }
+      const expanded = paddedBox(box, padding, viewport);
+      const clipped = [
+        Math.max(expanded[0], state.clip[0]),
+        Math.max(expanded[1], state.clip[1]),
+        Math.min(expanded[2], state.clip[2]),
+        Math.min(expanded[3], state.clip[3]),
+      ];
+      if (clipped[2] > clipped[0] && clipped[3] > clipped[1])
+        marks.push({ box: clipped, kind, operator_index: index });
+    };
+    const endPath = () => {
+      if (pendingClip)
+        state.clip = [
+          Math.max(state.clip[0], pendingClip[0]),
+          Math.max(state.clip[1], pendingClip[1]),
+          Math.min(state.clip[2], pendingClip[2]),
+          Math.min(state.clip[3], pendingClip[3]),
+        ];
+      path = pendingClip = null;
+    };
+    for (let i = 0; i < (operators?.fnArray?.length || 0); i++) {
+      const name = names.get(operators.fnArray[i]) || operators.fnArray[i];
+      const args = operators.argsArray[i] || [];
+      if (name === "save") save();
+      else if (name === "restore") restore();
+      else if (name === "transform")
+        state.matrix = multiply(state.matrix, Array.from(args));
+      else if (name === "setLineWidth")
+        state.lineWidth = Math.abs(Number(args[0]));
+      else if (name === "setMiterLimit")
+        state.miter = Math.max(1, Number(args[0]));
+      else if (name === "paintFormXObjectBegin" || name === "beginGroup") {
+        save();
+        const matrix = name === "beginGroup" ? args[0]?.matrix : args[0];
+        if (matrix?.length === 6)
+          state.matrix = multiply(state.matrix, Array.from(matrix));
+      } else if (name === "paintFormXObjectEnd" || name === "endGroup")
+        restore();
+      else if (name === "constructPath") {
+        const commands = args[0] || [],
+          coords = args[1] || [],
+          points = [];
+        let offset = 0;
+        for (const command of commands) {
+          const type = names.get(command) || paths[command] || command;
+          if (type === "closePath") continue;
+          if (type === "rectangle") {
+            const [x, y, width, height] = Array.from(coords).slice(
+              offset,
+              offset + 4,
+            );
+            points.push(
+              [x, y],
+              [x + width, y],
+              [x, y + height],
+              [x + width, y + height],
+            );
+            offset += 4;
+          } else {
+            const count = {
+              moveTo: 2,
+              lineTo: 2,
+              curveTo: 6,
+              curveTo2: 4,
+              curveTo3: 4,
+            }[type];
+            if (!count) {
+              warnings.push("지원하지 않는 PDF 경로 형식입니다.");
+              break;
+            }
+            for (let j = 0; j < count; j += 2)
+              points.push([coords[offset + j], coords[offset + j + 1]]);
+            offset += count;
+          }
+        }
+        const box = pointsBox(points, state.matrix, viewport);
+        if (box) path = path ? unionBox([path, box]) : box;
+        else warnings.push("PDF 경로 좌표를 확인하지 못했습니다.");
+      } else if (name === "clip" || name === "eoClip") pendingClip = path;
+      else if (name === "endPath") endPath();
+      else if (
+        [
+          "stroke",
+          "closeStroke",
+          "fill",
+          "eoFill",
+          "fillStroke",
+          "eoFillStroke",
+          "closeFillStroke",
+          "closeEOFillStroke",
+        ].includes(name)
+      ) {
+        const stroke = /stroke/i.test(name);
+        const scale = Math.max(
+          Math.hypot(state.matrix[0], state.matrix[1]),
+          Math.hypot(state.matrix[2], state.matrix[3]),
+        );
+        add(
+          path,
+          "vector",
+          i,
+          stroke ? (state.lineWidth * state.miter * scale) / 2 : 0,
+        );
+        endPath();
+      } else if (
+        [
+          "paintImageXObject",
+          "paintInlineImageXObject",
+          "paintImageMaskXObject",
+        ].includes(name)
+      ) {
+        add(
+          pointsBox(
+            [
+              [0, 0],
+              [0, 1],
+              [1, 0],
+              [1, 1],
+            ],
+            state.matrix,
+            viewport,
+          ),
+          "image",
+          i,
+        );
+      } else if (name === "paintImageXObjectRepeat") {
+        const positions = args[3] || [];
+        for (let j = 0; j + 1 < positions.length; j += 2) {
+          const matrix = multiply(state.matrix, [
+            args[1],
+            0,
+            0,
+            args[2],
+            positions[j],
+            positions[j + 1],
+          ]);
+          add(
+            pointsBox(
+              [
+                [0, 0],
+                [0, 1],
+                [1, 0],
+                [1, 1],
+              ],
+              matrix,
+              viewport,
+            ),
+            "image",
+            i,
+          );
+        }
+      } else if (/^paint.*(?:Image|Shading)|^shadingFill$/.test(String(name))) {
+        warnings.push(
+          "전체 경계를 추적할 수 없는 이미지 묶음 또는 음영이 있습니다.",
+        );
+      }
+    }
+    if (stack.length) warnings.push("닫히지 않은 PDF 그리기 상태가 있습니다.");
+    return {
+      marks,
+      complete: warnings.length === 0,
+      warnings: [...new Set(warnings)],
+    };
+  }
+
   /** PDF.js 공개 연산자 목록에서 이미지의 실제 페이지 경계를 얻습니다. */
   function imageRegionsFromOperators(operators, viewport, OPS = {}) {
     const names = new Map(
@@ -164,8 +403,8 @@
     return { images, warnings: [...new Set(warnings)] };
   }
 
-  /** 같은 줄의 분리된 'Fig.' + '2.'를 합치되 서로 다른 본문 단은 합치지 않습니다. */
-  function captionsFromTextContent(content, viewport) {
+  /** 같은 줄의 분리된 단어를 합치되 서로 다른 본문 단은 합치지 않습니다. */
+  function linesFromTextContent(content, viewport) {
     const spans = [];
     for (const item of content?.items || []) {
       if (!item.str?.trim() || !item.transform) continue;
@@ -197,7 +436,7 @@
       }
       line.spans.push(span);
     }
-    const captions = [];
+    const result = [];
     for (const line of lines) {
       const groups = [];
       for (const span of line.spans.sort((a, b) => a.x0 - b.x0)) {
@@ -215,13 +454,8 @@
           .join(" ")
           .replace(/\s+/g, " ")
           .trim();
-        const match = value.match(
-          /^(?:fig(?:ure)?\.?\s*)([a-z]?\d+[a-z]?)(?:[.:)\s]|$)/i,
-        );
-        if (!match) continue;
-        captions.push({
-          label: `Fig. ${match[1]}`,
-          text: value.slice(0, 400),
+        result.push({
+          text: value,
           box: [
             clamp(Math.min(...group.spans.map((s) => s.x0)) / viewport.width),
             clamp(Math.min(...group.spans.map((s) => s.top)) / viewport.height),
@@ -233,7 +467,58 @@
         });
       }
     }
-    return captions;
+    return result;
+  }
+
+  function captionsFromTextContent(content, viewport) {
+    return linesFromTextContent(content, viewport).flatMap((line) => {
+      const match = line.text.match(
+        /^(?:fig(?:ure)?\.?\s*)([a-z]?\d+[a-z]?)(?:[.:)\s]|$)/i,
+      );
+      return match
+        ? [
+            {
+              label: `Fig. ${match[1]}`,
+              text: line.text.slice(0, 400),
+              box: line.box,
+            },
+          ]
+        : [];
+    });
+  }
+
+  /** 텍스트로 그려진 축·범례도 포함합니다. 회전된 세로축 제목을 버리지 않습니다. */
+  function textBoxesFromContent(content, viewport) {
+    return (content?.items || []).flatMap((item) => {
+      if (!item.str?.trim() || !item.transform) return [];
+      const style = content.styles?.[item.fontName] || {};
+      const m = multiply(viewport.transform, item.transform);
+      const widthScale = Math.hypot(
+        viewport.transform[0],
+        viewport.transform[1],
+      );
+      const length = Math.hypot(m[0], m[1]) || 1;
+      const advance = Math.abs(item.width || 0) * widthScale;
+      const ascent = Number.isFinite(style.ascent) ? style.ascent : 0.9;
+      const descent = Number.isFinite(style.descent) ? style.descent : -0.25;
+      const points = [0, advance].flatMap((x) =>
+        [ascent, descent].map((y) => [
+          m[4] + (m[0] / length) * x + m[2] * y,
+          m[5] + (m[1] / length) * x + m[3] * y,
+        ]),
+      );
+      return [
+        {
+          text: item.str,
+          box: [
+            clamp(Math.min(...points.map((p) => p[0])) / viewport.width),
+            clamp(Math.min(...points.map((p) => p[1])) / viewport.height),
+            clamp(Math.max(...points.map((p) => p[0])) / viewport.width),
+            clamp(Math.max(...points.map((p) => p[1])) / viewport.height),
+          ],
+        },
+      ];
+    });
   }
 
   async function analyzePage(pdf, pageNumber, pdfjsLib) {
@@ -254,6 +539,150 @@
       height: viewport.height,
       ...regions,
       captions: captionsFromTextContent(content, viewport),
+      text_lines: linesFromTextContent(content, viewport),
+      text_boxes: textBoxesFromContent(content, viewport),
+      graphics: graphicsFromOperators(operators, viewport, pdfjsLib?.OPS || {}),
+    };
+  }
+
+  /** 캡션/본문을 경계로 삼아 실제 그리기 명령의 여러 패널을 함께 보존합니다. */
+  function graphicsRegion(layout, label) {
+    if (!layout.graphics?.complete || !layout.graphics.marks?.length)
+      return null;
+    const viewport = { width: layout.width, height: layout.height };
+    if (!viewport.width || !viewport.height) return null;
+    const captions = list(layout.captions);
+    const bands = [];
+    const horizontalOverlap = (a, b) =>
+      Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+    const barrierBetween = (above, below) => {
+      const joined = unionBox([above, below]);
+      return (
+        captions.some(
+          (c) =>
+            c.box[1] >= above[3] &&
+            c.box[3] <= below[1] &&
+            horizontalOverlap(c.box, joined) > 0.05,
+        ) ||
+        list(layout.text_lines).some(
+          (line) =>
+            line.text.length > 45 &&
+            line.box[1] >= above[3] &&
+            line.box[3] <= below[1] &&
+            horizontalOverlap(line.box, joined) > 0.1,
+        )
+      );
+    };
+    // 패널 사이 공백은 합치되 그 사이에 캡션이나 긴 본문 줄이 있으면 다른 영역입니다.
+    for (const mark of [...layout.graphics.marks].sort(
+      (a, b) => a.box[1] - b.box[1],
+    )) {
+      const previous = bands.at(-1);
+      if (
+        previous &&
+        mark.box[1] - previous.box[3] <= 0.035 &&
+        !barrierBetween(previous.box, mark.box)
+      ) {
+        previous.box = unionBox([previous.box, mark.box]);
+        previous.marks.push(mark);
+      } else bands.push({ box: mark.box.slice(), marks: [mark] });
+    }
+    const candidates = [];
+    for (const caption of captions.filter(
+      (c) => labelKey(c.label) === labelKey(label),
+    )) {
+      for (let i = 0; i < bands.length; i++) {
+        const band = bands[i];
+        if (
+          caption.box[1] < band.box[3] - 0.003 ||
+          caption.box[1] - band.box[3] > 0.07
+        )
+          continue;
+        if (
+          horizontalOverlap(caption.box, band.box) /
+            Math.max(0.01, band.box[2] - band.box[0]) <
+          0.65
+        )
+          continue;
+        let box = band.box.slice(),
+          marks = [...band.marks];
+        // 위쪽 패널이 떨어져 있어도 캡션/본문으로 분리되지 않았다면 함께 포함합니다.
+        for (let j = i - 1; j >= 0; j--) {
+          const upper = bands[j];
+          if (box[1] - upper.box[3] > 0.12 || barrierBetween(upper.box, box))
+            break;
+          box = unionBox([upper.box, box]);
+          marks = [...upper.marks, ...marks];
+        }
+        const graphicBox = box.slice();
+        const padded = paddedBox(box, 8, viewport);
+        // 그림 안/가까운 가장자리에 있는 텍스트를 포함합니다. 본문/캡션이 닿으면 추정하지 않습니다.
+        const textNear = list(layout.text_boxes).filter(
+          (item) =>
+            intersects(item.box, padded) &&
+            item.box[1] < caption.box[1] - 2 / viewport.height,
+        );
+        const proseInside = list(layout.text_lines).filter(
+          (line) =>
+            line.text.length > 65 &&
+            line.box[1] < box[3] &&
+            line.box[3] > box[1] &&
+            horizontalOverlap(line.box, box) > 0.2,
+        );
+        if (proseInside.length > 1) continue;
+        if (textNear.some((item) => item.box[3] >= caption.box[1])) continue;
+        if (textNear.length)
+          box = unionBox([box, ...textNear.map((item) => item.box)]);
+        box = paddedBox(box, 2, viewport);
+        if (
+          box[3] >= caption.box[1] ||
+          box[2] - box[0] < 0.12 ||
+          box[3] - box[1] < 0.05
+        )
+          continue;
+        if ((box[2] - box[0]) * (box[3] - box[1]) > 0.85) continue;
+        // 다른 그림의 캡션을 품거나 끝부분만 잘라낼 위험이 있으면 선택하지 않습니다.
+        if (
+          captions.some(
+            (other) => other !== caption && intersects(other.box, box),
+          )
+        )
+          continue;
+        if (
+          layout.graphics.marks.some(
+            (mark) => intersects(mark.box, box) && !marks.includes(mark),
+          )
+        )
+          continue;
+        const nextCaption = captions.some(
+          (other) =>
+            other !== caption &&
+            labelKey(other.label) !== labelKey(caption.label) &&
+            other.box[1] >= graphicBox[3] - 0.003 &&
+            other.box[1] < caption.box[1] &&
+            horizontalOverlap(other.box, graphicBox) > 0.1,
+        );
+        if (nextCaption) continue;
+        candidates.push({ box, marks, caption, graphicBox });
+      }
+    }
+    if (candidates.length !== 1) return null;
+    const chosen = candidates[0];
+    return {
+      box: chosen.box,
+      crop_status: "pdf_graphics_region",
+      region_method: "graphics_band_caption",
+      reason:
+        "PDF의 실제 벡터/이미지 그리기 경계와 캡션·주변 텍스트를 연결해 모든 인접 패널을 함께 보존했습니다. 내용과 수치는 미검증입니다.",
+      image_id: null,
+      needs_review: true,
+      geometry_evidence: {
+        painted_marks: chosen.marks.length,
+        vector_marks: chosen.marks.filter((mark) => mark.kind === "vector")
+          .length,
+        caption_box: chosen.caption.box.slice(),
+        graphics_box: chosen.graphicBox,
+      },
     };
   }
 
@@ -275,15 +704,19 @@
   /** 불확실한 모델 상자를 임의 보정하지 않고 원본 전체를 보존합니다. */
   function resolveRegion(layout, options = {}) {
     const modelBox = validBox(options.modelBox);
-    const fallback = (reason) => ({
-      box: [0, 0, 1, 1],
-      crop_status: "full_page_fallback",
-      region_method: "source_page",
-      reason,
-      image_id: null,
-      needs_review: true,
-      model_box: modelBox,
-    });
+    const graphic = graphicsRegion(layout, options.label);
+    const fallback = (reason) =>
+      graphic
+        ? { ...graphic, model_box: modelBox }
+        : {
+            box: [0, 0, 1, 1],
+            crop_status: "full_page_fallback",
+            region_method: "source_page",
+            reason,
+            image_id: null,
+            needs_review: true,
+            model_box: modelBox,
+          };
     const captions = list(layout?.captions).filter(
       (c) => labelKey(c.label) === labelKey(options.label),
     );
@@ -349,10 +782,11 @@
       return {
         label: figure.label,
         source_page: layout.page,
-        pdf_image_box:
-          region.crop_status === "pdf_image_region"
-            ? region.box.map((n) => +n.toFixed(5))
-            : null,
+        pdf_image_box: ["pdf_image_region", "pdf_graphics_region"].includes(
+          region.crop_status,
+        )
+          ? region.box.map((n) => +n.toFixed(5))
+          : null,
       };
     });
   }
@@ -584,6 +1018,8 @@
     readingRows,
     promptHints,
     imageRegionsFromOperators,
+    graphicsFromOperators,
+    textBoxesFromContent,
     captionsFromTextContent,
     validBox,
     LIMITS,

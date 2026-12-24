@@ -1,0 +1,69 @@
+name: Update EU legal reference data
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "원본 내용이 같아도 EU 참조 인덱스를 재생성"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  # 다른 공식 자료 갱신과 main 브랜치 push가 겹치지 않게 합니다.
+  group: official-reference-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    # 공개 저장소의 표준 runner에서만 실행합니다. 비공개/유료 runner는 제외합니다.
+    if: github.repository == 'inuin09/FISH' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Discover current consolidated versions and validate source files
+        id: eu
+        env:
+          FORCE_REFRESH: ${{ inputs.force }}
+        run: |
+          extra=()
+          if [[ "$FORCE_REFRESH" == "true" ]]; then extra+=(--force); fi
+          python scripts/update-echa-data.py --discover-latest --report local-data/eu-reference-update.json "${extra[@]}"
+      - name: Record check results including discovery failures
+        if: always()
+        run: |
+          if [[ -f local-data/eu-reference-update.json ]]; then
+            cat local-data/eu-reference-update.json
+            python - <<'PY'
+          import json, os
+          from pathlib import Path
+          data = json.loads(Path('local-data/eu-reference-update.json').read_text())
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
+              out.write('## EU reference check\n\n```json\n')
+              out.write(json.dumps(data, ensure_ascii=False, indent=2))
+              out.write('\n```\n')
+          PY
+          fi
+      - name: Validate EU lookup and version-selection regressions
+        run: node --test tests/echa.test.mjs tests/eu-reference-updates.test.mjs tests/external-integrations.test.mjs
+      - name: Commit only validated public EU reference data
+        if: steps.eu.outputs.updated == 'true'
+        run: |
+          git add -- server/data/echa
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "data: refresh official EU REACH and CLP references"
+          git push origin HEAD:main

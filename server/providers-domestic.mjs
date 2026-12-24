@@ -9,10 +9,10 @@ import {
   xmlField,
   xmlItems,
 } from "./external-http.mjs";
+import { KOSIS_GROUPS } from "./kosis-mappings.mjs";
 
 const KECO = "https://apis.data.go.kr/B552584/kecoapi/ncissbstn/chemSbstnList";
 const KOSHA = "https://apis.data.go.kr/B552468/msdschem1/";
-const KOSIS = "https://kosis.kr/openapi/Param/statisticsParameterData.do";
 const KOSHA_SECTIONS = [
   ["021", "hazard", "유해성·위험성"],
   ["121", "ecology", "환경에 미치는 영향"],
@@ -223,124 +223,7 @@ export async function lookupKosha(cas, lookup, env, signal) {
   };
 }
 
-/** 통계표와 종·분류 코드의 대응은 운영자가 확인한 매핑만 사용합니다. */
-export async function lookupKosis(name, lookup, env, signal) {
-  if (!env.KOSIS_API_KEY)
-    return statusRecord(
-      "KOSIS",
-      name,
-      "not_configured",
-      "Render에 KOSIS_API_KEY가 등록되지 않았습니다.",
-    );
-  let mappings = {};
-  try {
-    mappings = JSON.parse(env.KOSIS_SPECIES_MAP_JSON || "{}");
-  } catch {
-    return statusRecord(
-      "KOSIS",
-      name,
-      "not_configured",
-      "KOSIS_SPECIES_MAP_JSON 형식을 확인하세요.",
-    );
-  }
-  const entry = Object.entries(mappings).find(
-    ([key]) => nameKey(key) === nameKey(name),
-  )?.[1];
-  if (!entry || typeof entry !== "object")
-    return statusRecord(
-      "KOSIS",
-      name,
-      "not_configured",
-      "API 키는 등록됐지만 이 학명에 대응하는 통계표·항목·분류 코드가 지정되지 않았습니다.",
-      { credential_configured: true },
-    );
-  const params = {};
-  for (const key of [
-    "orgId",
-    "tblId",
-    "itmId",
-    "objL1",
-    "objL2",
-    "objL3",
-    "objL4",
-    "objL5",
-    "objL6",
-    "objL7",
-    "objL8",
-    "prdSe",
-  ]) {
-    if (entry[key] != null) {
-      const value = String(entry[key]);
-      if (!/^[A-Za-z0-9_.+ -]{1,200}$/.test(value))
-        return statusRecord(
-          "KOSIS",
-          name,
-          "not_configured",
-          "통계표 매핑 코드 형식이 올바르지 않습니다.",
-        );
-      params[key] = value;
-    }
-  }
-  if (["orgId", "tblId", "itmId", "objL1", "prdSe"].some((key) => !params[key]))
-    return statusRecord(
-      "KOSIS",
-      name,
-      "not_configured",
-      "통계표 매핑에 orgId/tblId/itmId/objL1/prdSe가 필요합니다.",
-    );
-  const periods = Math.min(10, Math.max(1, Number(entry.newEstPrdCnt) || 3));
-  return lookup(
-    {
-      provider: "KOSIS",
-      query: name,
-      url: endpoint(KOSIS, {
-        ...params,
-        method: "getList",
-        apiKey: env.KOSIS_API_KEY,
-        format: "json",
-        jsonVD: "Y",
-        newEstPrdCnt: periods,
-      }),
-      transform(payload) {
-        if (!Array.isArray(payload)) throw new Error("invalid_kosis_response");
-        const fields = [
-          "ORG_ID",
-          "TBL_ID",
-          "TBL_NM",
-          "ITM_ID",
-          "ITM_NM",
-          "UNIT_NM",
-          "PRD_SE",
-          "PRD_DE",
-          "DT",
-          "LST_CHN_DE",
-          ...Array.from({ length: 8 }, (_, i) => [
-            `C${i + 1}`,
-            `C${i + 1}_NM`,
-          ]).flat(),
-        ];
-        const observations = payload
-          .slice(0, 100)
-          .map((row) =>
-            Object.fromEntries(
-              fields
-                .filter((key) => row[key] != null)
-                .map((key) => [key, textValue(row[key], 300)]),
-            ),
-          );
-        return {
-          status: observations.length ? "ok" : "notfound",
-          observations,
-          truncated: payload.length > 100,
-          mapping: params,
-          match_type: "operator-confirmed species/table mapping",
-          note: "단위·어업 분류·연도를 보존한 원자료입니다. 빈 값과 통계부호를 0으로 바꾸지 않습니다.",
-        };
-      },
-    },
-    signal,
-  );
-}
+export { lookupKosis } from "./providers-kosis.mjs";
 
 /** 통계표 검색은 정상 연결 여부와 원본 표를 제공할 뿐, 학명과 어종 집계의 대응을 확정하지 않습니다. */
 export async function lookupKosisCatalogue(lookup, env, signal) {
@@ -413,7 +296,11 @@ export function domesticConfiguration(env) {
       provider: "KOSIS",
       status: env.KOSIS_API_KEY ? "configured" : "not_configured",
       species_mapping_configured: Boolean(env.KOSIS_SPECIES_MAP_JSON),
-      purpose: "어업 통계표 검색 및 운영자가 지정한 종별 통계표 조회",
+      group_mapping_configured: true,
+      reviewed_group_mapping_count: KOSIS_GROUPS.length,
+      operator_mapping_configured: Boolean(env.KOSIS_SPECIES_MAP_JSON),
+      purpose:
+        "검토된 품종군의 연간 생산량 API·공식 CSV 예비자료 및 통계표 검색",
     },
     {
       provider: "국가법령정보센터",

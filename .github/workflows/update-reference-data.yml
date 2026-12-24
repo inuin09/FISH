@@ -1,0 +1,60 @@
+name: Update official reference data
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "원본을 다시 검증하고 참조 인덱스를 재생성"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: official-reference-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    # 유료 비공개 저장소·larger runner로 전환되지 않도록 실행 범위를 고정합니다.
+    if: github.repository == 'inuin09/FISH' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Check official versions and source fingerprints
+        id: versions
+        env:
+          FORCE_REFRESH: ${{ inputs.force }}
+        run: |
+          extra=()
+          if [[ "$FORCE_REFRESH" == "true" ]]; then extra+=(--force); fi
+          node scripts/check-reference-updates.mjs --output local-data/reference-update-plan.json "${extra[@]}"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: steps.versions.outputs.update_needed == 'true'
+        with:
+          python-version: "3.13"
+      - name: Build compact reference data
+        if: steps.versions.outputs.update_needed == 'true'
+        run: |
+          python -m pip install --disable-pip-version-check duckdb==2.0.1
+          python scripts/update-reference-data.py --versions-from local-data/reference-update-plan.json --refresh
+      - name: Validate reference data and update logic
+        if: steps.versions.outputs.update_needed == 'true'
+        run: node --test tests/reference.test.mjs tests/reference-builder.test.mjs tests/reference-versions.test.mjs tests/app-export.test.mjs
+      - name: Commit only validated public reference data
+        if: steps.versions.outputs.update_needed == 'true'
+        run: |
+          git add -- server/data/reference
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "data: refresh official fisheries reference sources"
+          git push origin HEAD:main

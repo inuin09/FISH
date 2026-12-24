@@ -195,6 +195,150 @@ test("잘못되거나 뒤집힌 모델 상자를 정상 상자인 것처럼 보�
     assert.equal(figures.validBox(box), null);
 });
 
+const vectorRect = (x, y, w, h) => [
+  ["constructPath", [["rectangle"], [x, y, w, h]]],
+  ["fill"],
+];
+const textItem = (str, x, y, width, transform = [8, 0, 0, 8, x, y]) => ({
+  str,
+  width,
+  transform,
+});
+async function graphicsLayout(operators, items, vp = viewport) {
+  return figures.analyzePage(
+    {
+      getPage: async () => ({
+        getViewport: () => vp,
+        getOperatorList: async () => operators,
+        getTextContent: async () => ({ items }),
+      }),
+    },
+    1,
+    {},
+  );
+}
+
+test("벡터 다중 패널은 본문 Fig. 인용을 구분하고 하단 축 제목까지 함께 보존한다", async () => {
+  const layout = await graphicsLayout(
+    ops(
+      ...vectorRect(110, 250, 170, 130),
+      ...vectorRect(330, 250, 170, 130),
+      ...vectorRect(110, 80, 170, 130),
+      ...vectorRect(330, 80, 170, 130),
+    ),
+    [
+      textItem(
+        "Fig. 2. A body sentence refers to the next figure.",
+        40,
+        440,
+        250,
+      ),
+      textItem("Weeks", 175, 70, 28),
+      textItem("Weeks", 395, 70, 28),
+      textItem("Response", 100, 120, 46, [0, 8, -8, 0, 100, 120]),
+      textItem("Fig. 2. Four panels of measured endpoints.", 40, 55, 510),
+    ],
+  );
+  assert.equal(layout.captions.length, 2);
+  const result = figures.resolveRegion(layout, {
+    label: "Fig. 2",
+    modelBox: [0.5, 0.7, 0.9, 0.9],
+  });
+  assert.equal(result.crop_status, "pdf_graphics_region");
+  assert.equal(result.region_method, "graphics_band_caption");
+  assert.equal(result.geometry_evidence.painted_marks, 4);
+  assert.ok(result.box[0] < 100 / 600, "회전된 세로축 제목을 포함해야 한다");
+  assert.ok(result.box[1] < (800 - 380) / 800, "위 패널을 포함해야 한다");
+  assert.ok(result.box[2] > 500 / 600, "오른쪽 패널을 포함해야 한다");
+  assert.ok(result.box[3] > 732 / 800, "아래 Weeks 제목을 포함해야 한다");
+  assert.ok(result.box[3] < 738 / 800, "그림 캡션은 포함하지 않는다");
+  assert.equal(result.needs_review, true);
+});
+
+test("별도 이미지로 구성된 패널도 공개 그리기 경계가 모두 있으면 합쳐 보존한다", async () => {
+  const layout = await graphicsLayout(
+    ops(
+      ["save"],
+      ["transform", [180, 0, 0, 160, 80, 300]],
+      ["paintImageXObject", ["left", 600, 500]],
+      ["restore"],
+      ["save"],
+      ["transform", [180, 0, 0, 160, 300, 300]],
+      ["paintImageXObject", ["right", 600, 500]],
+      ["restore"],
+    ),
+    [textItem("Fig. 1. Paired panels", 70, 280, 460)],
+  );
+  const result = figures.resolveRegion(layout, { label: "Fig. 1" });
+  assert.equal(result.crop_status, "pdf_graphics_region");
+  assert.equal(result.geometry_evidence.painted_marks, 2);
+  assert.equal(result.geometry_evidence.vector_marks, 0);
+  assert.ok(result.box[0] < 80 / 600 && result.box[2] > 480 / 600);
+});
+
+test("벡터 경로는 변환·클립·곡선 제어점을 보존하고 그리지 않은 클립 상자는 제외한다", () => {
+  const result = figures.graphicsFromOperators(
+    ops(
+      ["save"],
+      ["transform", [1, 0, 0, 1, 20, 30]],
+      ["constructPath", [["rectangle"], [0, 0, 200, 200]]],
+      ["clip"],
+      ["endPath"],
+      ...vectorRect(-100, -100, 500, 500),
+      ["restore"],
+      [
+        "constructPath",
+        [
+          ["moveTo", "curveTo"],
+          [300, 100, 280, 250, 450, 240, 420, 110],
+        ],
+      ],
+      ["fill"],
+    ),
+    viewport,
+  );
+  assert.equal(result.complete, true);
+  assert.equal(result.marks.length, 2);
+  closeBox(result.marks[0].box, [20 / 600, 570 / 800, 220 / 600, 770 / 800]);
+  closeBox(result.marks[1].box, [280 / 600, 550 / 800, 450 / 600, 700 / 800]);
+});
+
+test("다른 그림 캡션/본문이 패널 사이에 있으면 합치지 않고 불명확한 중복 캡션은 보존한다", async () => {
+  const layout = await graphicsLayout(
+    ops(...vectorRect(100, 450, 400, 100), ...vectorRect(100, 250, 400, 100)),
+    [
+      textItem("Fig. 1. First complete figure", 80, 430, 460),
+      textItem("Fig. 2. Second complete figure", 80, 230, 460),
+    ],
+  );
+  const second = figures.resolveRegion(layout, { label: "Fig. 2" });
+  assert.equal(second.crop_status, "pdf_graphics_region");
+  assert.equal(second.geometry_evidence.painted_marks, 1);
+  assert.ok(second.box[1] > 0.5, "앞 그림까지 합치면 안 된다");
+  const duplicate = structuredClone(plain(layout));
+  duplicate.captions[0].label = "Fig. 2";
+  assert.equal(
+    figures.resolveRegion(duplicate, { label: "Fig. 2" }).crop_status,
+    "full_page_fallback",
+  );
+});
+
+test("전체 경계를 추적하지 못하는 음영/이미지 묶음은 모델 상자가 있어도 원본으로 보존한다", async () => {
+  const layout = await graphicsLayout(
+    ops(...vectorRect(100, 250, 400, 200), ["shadingFill", ["unresolved"]]),
+    [textItem("Fig. 1. Caption", 80, 230, 460)],
+  );
+  assert.equal(layout.graphics.complete, false);
+  assert.ok(layout.graphics.warnings.length);
+  assert.equal(
+    figures.resolveRegion(layout, {
+      label: "Fig. 1",
+      modelBox: [0.1, 0.4, 0.9, 0.7],
+    }).crop_status,
+    "full_page_fallback",
+  );
+});
+
 test("상자그림 중앙값은 평균과 분리하고 모순된 사분위수는 제외한다", () => {
   const result = figures.normalizeStructure(
     structure(

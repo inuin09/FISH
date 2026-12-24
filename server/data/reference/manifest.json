@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-23T16:57:56.393586+00:00",
+  "generated_at": "2026-12-23T17:25:06.864785+00:00",
   "fishbase_version": "26.06",
   "fao_version": "2026.1.0",
   "asfis_version": "2026.1",
@@ -33,55 +33,73 @@
       "url": "https://data.source.coop/cboettig/fishbase/fb/v26.06/parquet/species.parquet",
       "file": "fb_species.parquet",
       "sha256": "87c99bc57f368c6102ea4042e7e6c8019c7405d5a352ead840f06244609ab101",
-      "bytes": 3469911
+      "bytes": 3469911,
+      "etag": "\"0208d896c3a75868c1650c04a2eb4330\"",
+      "last_modified": "Fri, 04 Sep 2026 22:55:23 GMT"
     },
     {
       "url": "https://data.source.coop/cboettig/fishbase/fb/v26.06/parquet/stocks.parquet",
       "file": "fb_stocks.parquet",
       "sha256": "8168fc0556265033ce19ca4bb62c3559250b4d5c63932bc74137ec67a100e6cc",
-      "bytes": 2452139
+      "bytes": 2452139,
+      "etag": "\"d6eddaf7d6c4726c50c6afdc29f50c43\"",
+      "last_modified": "Fri, 04 Sep 2026 22:55:23 GMT"
     },
     {
       "url": "https://data.source.coop/cboettig/fishbase/fb/v26.06/parquet/ecology.parquet",
       "file": "fb_ecology.parquet",
       "sha256": "a0cc4b3b22e0e55c57b6d63447177ba3cd65e84d71e5c768ac7e3c87d6095cf9",
-      "bytes": 923379
+      "bytes": 923379,
+      "etag": "\"e5c130ffeb12f308601f22710c6a5a77\"",
+      "last_modified": "Fri, 04 Sep 2026 22:55:22 GMT"
     },
     {
       "url": "https://data.source.coop/cboettig/fishbase/slb/v26.06/parquet/species.parquet",
       "file": "slb_species.parquet",
       "sha256": "ed34c481f06e7b81af0fdca8f38309b13184b83afc87ed357710f5ff3e369df6",
-      "bytes": 3890724
+      "bytes": 3890724,
+      "etag": "\"f176abbbc62ee9e22451be155f75f06a\"",
+      "last_modified": "Fri, 04 Sep 2026 22:55:26 GMT"
     },
     {
       "url": "https://data.source.coop/cboettig/fishbase/slb/v26.06/parquet/stocks.parquet",
       "file": "slb_stocks.parquet",
       "sha256": "24415aaa67e8e224b29717ae0cf12758a327f5cbd272a585c11d7389fead3d3f",
-      "bytes": 1764064
+      "bytes": 1764064,
+      "etag": "\"c6cb9339288ec17be88695930869c362\"",
+      "last_modified": "Fri, 04 Sep 2026 22:55:26 GMT"
     },
     {
       "url": "https://data.source.coop/cboettig/fishbase/slb/v26.06/parquet/ecology.parquet",
       "file": "slb_ecology.parquet",
       "sha256": "f806ce6abe3858159cc966d3fc97ff7bb8a9a21bf9def7b55f89f1f1f6a52ed5",
-      "bytes": 1700151
+      "bytes": 1700151,
+      "etag": "\"abadab4a1488d1ec934dd8fa7e89e92b\"",
+      "last_modified": "Fri, 04 Sep 2026 22:55:25 GMT"
     },
     {
       "url": "https://www.fao.org/fishery/static/Data/Capture_2026.1.0.zip",
       "file": "Capture_2026.1.0.zip",
       "sha256": "f2f87586fedbd571d717bcd790b97bd36064cebda4eabac4a00fdd6d3b96f6e4",
-      "bytes": 5762079
+      "bytes": 5762079,
+      "etag": "\"57ec1f-64e3ffe278f8b\"",
+      "last_modified": "Mon, 30 Mar 2026 16:03:34 GMT"
     },
     {
       "url": "https://www.fao.org/fishery/static/Data/Aquaculture_2026.1.0.zip",
       "file": "Aquaculture_2026.1.0.zip",
       "sha256": "143cc510e6132a87aabf6f387833b9e2808e0377efb58207972483b486276271",
-      "bytes": 2660027
+      "bytes": 2660027,
+      "etag": "\"2896bb-64e3ffe1ddb27\"",
+      "last_modified": "Mon, 30 Mar 2026 16:03:33 GMT"
     },
     {
       "url": "https://www.fao.org/fishery/static/ASFIS/ASFIS_sp.zip",
       "file": "ASFIS_current.zip",
       "sha256": "41ffe32651ca4c88c203212617e3741ea76286a70b371fa34711637edee45e89",
-      "bytes": 2007548
+      "bytes": 2007548,
+      "etag": "\"1ea1fc-6562b86bbb471\"",
+      "last_modified": "Thu, 09 Jul 2026 11:00:04 GMT"
     }
   ],
   "licenses": {
@@ -211,6 +229,42 @@
       "uncompressed_bytes": 5467608,
       "records": 8689,
       "sha256": "5cec3e93c7bf2f187b24f4bf27b1188ef8595c8cc74d7f5b29228fe29dd6b325"
+    }
+  },
+  "sealifebase_version": "26.06",
+  "capture_version": "2026.1.0",
+  "aquaculture_version": "2026.1.0",
+  "latest_check": {
+    "checked_at": "2026-12-23T17:22:55.112Z",
+    "latest": {
+      "checked_at": "2026-12-23T17:22:55.112Z",
+      "asfis": {
+        "status": "ok",
+        "checked_at": "2026-12-23T17:22:55.112Z",
+        "version": "2026.1",
+        "etag": "\"1ea1fc-6562b86bbb471\"",
+        "last_modified": "Thu, 09 Jul 2026 11:00:04 GMT",
+        "source_url": "https://www.fao.org/fishery/static/ASFIS/ASFIS_sp.zip"
+      },
+      "production": {
+        "status": "ok",
+        "checked_at": "2026-12-23T17:22:55.112Z",
+        "capture": "2026.1.0",
+        "aquaculture": "2026.1.0",
+        "source_url": "https://www.fao.org/fishery/static/Data/"
+      },
+      "fishbase": {
+        "status": "ok",
+        "checked_at": "2026-12-23T17:22:55.112Z",
+        "version": "26.06",
+        "source_url": "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop?list-type=2&prefix=cboettig/fishbase/fb/&delimiter=/"
+      },
+      "sealifebase": {
+        "status": "ok",
+        "checked_at": "2026-12-23T17:22:55.112Z",
+        "version": "26.06",
+        "source_url": "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop?list-type=2&prefix=cboettig/fishbase/slb/&delimiter=/"
+      }
     }
   }
 }

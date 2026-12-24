@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises";
 import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
 import { nameKey, statusRecord } from "./external-http.mjs";
+import {
+  createReferenceVersionChecker,
+  compareReferenceVersions,
+} from "./reference-versions.mjs";
 
 const unzip = promisify(gunzip);
 const DEFAULT_DIRECTORY = new URL("./data/reference/", import.meta.url);
@@ -11,6 +15,7 @@ const DEFAULT_DIRECTORY = new URL("./data/reference/", import.meta.url);
 export function createReferenceLookup({
   directory = DEFAULT_DIRECTORY,
   cacheLimit = 2,
+  versionChecker = null,
 } = {}) {
   const cache = new Map();
   let manifestPromise;
@@ -45,7 +50,7 @@ export function createReferenceLookup({
       cache.delete(cache.keys().next().value);
     return promise;
   }
-  return async function referenceLookup(name, signal) {
+  return async function referenceLookup(name, signal, options = {}) {
     signal?.throwIfAborted();
     const key = nameKey(name),
       lookups = [],
@@ -73,14 +78,59 @@ export function createReferenceLookup({
       };
     }
     try {
-      const [meta, records] = await Promise.all([manifest(), bucket(key)]);
+      const [meta, records, latest] = await Promise.all([
+        manifest(),
+        bucket(key),
+        versionChecker?.(),
+      ]);
       signal?.throwIfAborted();
       const record = records[key] || {};
+      const acceptedKey = nameKey(options?.acceptedName);
+      const evidence = options?.acceptedNameEvidence;
+      // 원명에 대한 WoRMS의 정확 일치 응답으로 확인된 유효명만 사용합니다. 일반 이명 추측은 하지 않습니다.
+      const verifiedAccepted =
+        acceptedKey &&
+        acceptedKey !== key &&
+        /^[a-z][a-z-]+ [a-z][a-z-]+(?: [a-z][a-z-]+)?$/.test(acceptedKey) &&
+        evidence?.provider === "WoRMS" &&
+        evidence.status === "ok" &&
+        nameKey(evidence.raw?.scientificname) === key &&
+        nameKey(evidence.raw?.valid_name) === acceptedKey &&
+        Number.isSafeInteger(Number(evidence.raw?.valid_AphiaID)) &&
+        Number(evidence.raw.valid_AphiaID) > 0 &&
+        /^https:\/\/www\.marinespecies\.org\/rest\//.test(
+          evidence.source_url || "",
+        );
+      let acceptedRecord;
       for (const [field, provider] of [
         ["fishbase", "FishBase/SeaLifeBase"],
         ["fao", "FAO ASFIS/FishStat"],
       ]) {
-        const matches = record[field] || [];
+        let matches = record[field] || [];
+        let matchedName = name,
+          mapping = null;
+        if (!matches.length && verifiedAccepted) {
+          acceptedRecord ||= (await bucket(acceptedKey))[acceptedKey] || {};
+          signal?.throwIfAborted();
+          matches = acceptedRecord[field] || [];
+          matchedName = evidence.raw.valid_name;
+          mapping = {
+            provider: "WoRMS",
+            scientific_name_reported: name,
+            accepted_scientific_name: matchedName,
+            aphia_id: Number(evidence.raw.valid_AphiaID),
+            source_url: evidence.source_url,
+            match_type: "exact original name to verified accepted name",
+          };
+        }
+        const freshness = latest
+          ? compareReferenceVersions(
+              meta,
+              latest,
+              field,
+              matches.length === 1 ? matches[0].db : undefined,
+            )
+          : null;
         const source =
           field === "fishbase"
             ? "https://docs.ropensci.org/rfishbase/"
@@ -90,21 +140,52 @@ export function createReferenceLookup({
           source_type: "official_source_snapshot",
           snapshot_generated: meta.generated_at,
           snapshot_version:
-            field === "fishbase" ? meta.fishbase_version : meta.fao_version,
+            field === "fishbase"
+              ? matches.length === 1 && matches[0].db === "SeaLifeBase"
+                ? meta.sealifebase_version || meta.fishbase_version
+                : meta.fishbase_version
+              : meta.fao_version,
           exact_match: true,
+          scientific_name_reported: name,
+          matched_scientific_name: matchedName,
+          match_method: mapping
+            ? "verified_accepted_name_exact"
+            : "original_name_exact",
+          ...(mapping ? { taxonomic_mapping: mapping } : {}),
+          ...(freshness ? { freshness } : {}),
         };
         if (matches.length === 1) {
           data[field] = structuredClone(matches[0]);
           data[field].snapshot_generated = meta.generated_at;
           data[field].source_type = "official_source_snapshot";
           data[field].status = "ok";
+          data[field].scientific_name_reported = name;
+          data[field].matched_scientific_name = matchedName;
+          data[field].match_method = info.match_method;
+          if (mapping) {
+            data[field].taxonomic_mapping = mapping;
+            data[field].match = "WoRMS로 확인한 유효 학명 정확 일치";
+            data[field].note = [
+              data[field].note,
+              `논문 학명 ${name} → WoRMS 유효 학명 ${matchedName}로 정확 연결했습니다.`,
+            ]
+              .filter(Boolean)
+              .join(" ");
+          }
+          if (freshness) {
+            data[field].freshness = freshness;
+            data[field].note = [data[field].note, freshness.note]
+              .filter(Boolean)
+              .join(" ");
+          }
           const result = statusRecord(
             provider,
             name,
             "ok",
-            field === "fishbase"
+            (field === "fishbase"
               ? "공식 공개 원본의 정확한 학명 일치; 논문의 사육 조건과 구분해야 하는 종 일반 정보입니다."
-              : "정확한 ASFIS 종 코드에 연결했습니다. 생산량 없음·미보고는 0이 아닙니다.",
+              : "정확한 ASFIS 종 코드에 연결했습니다. 생산량 없음·미보고는 0이 아닙니다.") +
+              (freshness ? " " + freshness.note : ""),
             info,
           );
           result.source_url = data[field].url || source;
@@ -153,4 +234,6 @@ export function createReferenceLookup({
   };
 }
 
-export const referenceLookup = createReferenceLookup();
+export const referenceLookup = createReferenceLookup({
+  versionChecker: createReferenceVersionChecker(),
+});

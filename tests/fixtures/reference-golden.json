@@ -1,0 +1,745 @@
+{
+  "license_note": "Selected public reference data; FishBase and SeaLifeBase CC BY-NC 4.0; FAO CC BY 4.0 with FAO statistical database terms. See docs/reference-data.md.",
+  "manifest": {
+    "generated_at": "2026-12-23T16:57:56.393586+00:00",
+    "fishbase_version": "26.06",
+    "fao_version": "2026.1.0",
+    "asfis_version": "2026.1"
+  },
+  "records": {
+    "oreochromis niloticus": {
+      "fishbase": [
+        {
+          "authority": "(Linnaeus, 1758)",
+          "climate_zone": "tropical",
+          "common_name": "Nile tilapia",
+          "db": "FishBase",
+          "depth_range": [
+            0,
+            20
+          ],
+          "feeding_type": "browsing on substrate",
+          "habitat_type": [
+            "freshwater",
+            "brackish"
+          ],
+          "iucn_assessed": "2020-04-06",
+          "iucn_status": "LC",
+          "latitude_range": "32N – 5s",
+          "license": "CC BY-NC 4.0",
+          "life_mode": "benthopelagic",
+          "match": "exact scientific name",
+          "max_length_cm": 60,
+          "max_length_type": "SL",
+          "migration": "potamodromous",
+          "scientific_name": "Oreochromis niloticus",
+          "source_references": {
+            "depth": 32849,
+            "ecology": 3,
+            "length": 4967,
+            "species": 2,
+            "stock": 5166,
+            "temperature": 3,
+            "trophic": 5414
+          },
+          "spec_code": 2,
+          "stock_code": 1,
+          "stock_level": "species in general",
+          "temp_max": 33,
+          "temp_min": 13.5,
+          "trophic_basis": "DietTroph",
+          "trophic_level": 2,
+          "url": "https://www.fishbase.se/summary/2",
+          "version": "26.06",
+          "snapshot_generated": "2026-12-23T16:57:56.393586+00:00",
+          "source_type": "official_source_snapshot",
+          "status": "ok"
+        }
+      ],
+      "fao": [
+        {
+          "aquaculture": {
+            "aggregation": "sum of reported country/area/environment observations for this ASFIS species code only",
+            "dataset_latest_year": 2024,
+            "flags": {
+              "A": 42,
+              "I": 48
+            },
+            "korea": null,
+            "korea_status": "not_reported",
+            "measure_code": "Q_tlw",
+            "missing_rows": 0,
+            "reported_countries": 85,
+            "series": [
+              {
+                "flags": {
+                  "A": 61,
+                  "I": 32
+                },
+                "missing_rows": 0,
+                "t": 4087568.129,
+                "year": 2015
+              },
+              {
+                "flags": {
+                  "A": 54,
+                  "E": 1,
+                  "I": 36
+                },
+                "missing_rows": 0,
+                "t": 4209307.722,
+                "year": 2016
+              },
+              {
+                "flags": {
+                  "A": 47,
+                  "I": 44
+                },
+                "missing_rows": 0,
+                "t": 4488765.625,
+                "year": 2017
+              },
+              {
+                "flags": {
+                  "A": 48,
+                  "I": 43
+                },
+                "missing_rows": 0,
+                "t": 4566048.616,
+                "year": 2018
+              },
+              {
+                "flags": {
+                  "A": 50,
+                  "I": 40
+                },
+                "missing_rows": 0,
+                "t": 4781740.915,
+                "year": 2019
+              },
+              {
+                "flags": {
+                  "A": 50,
+                  "I": 41
+                },
+                "missing_rows": 0,
+                "t": 4601548.201,
+                "year": 2020
+              },
+              {
+                "flags": {
+                  "A": 48,
+                  "I": 43
+                },
+                "missing_rows": 0,
+                "t": 4851618.127,
+                "year": 2021
+              },
+              {
+                "flags": {
+                  "A": 46,
+                  "I": 44
+                },
+                "missing_rows": 0,
+                "t": 5037706.102,
+                "year": 2022
+              },
+              {
+                "flags": {
+                  "A": 43,
+                  "I": 46
+                },
+                "missing_rows": 0,
+                "t": 5246244.508,
+                "year": 2023
+              },
+              {
+                "flags": {
+                  "A": 42,
+                  "I": 48
+                },
+                "missing_rows": 0,
+                "t": 5612925.371,
+                "year": 2024
+              }
+            ],
+            "top": [
+              {
+                "country": "Indonesia",
+                "country_code": "360",
+                "t": 1563327.324
+              },
+              {
+                "country": "China",
+                "country_code": "156",
+                "t": 1404119
+              },
+              {
+                "country": "Egypt",
+                "country_code": "818",
+                "t": 980004
+              },
+              {
+                "country": "Brazil",
+                "country_code": "076",
+                "t": 499364.28
+              },
+              {
+                "country": "Thailand",
+                "country_code": "764",
+                "t": 275958
+              }
+            ],
+            "unit": "tonnes live weight",
+            "world": 5612925.371,
+            "year": 2024
+          },
+          "asfis_code": "TLN",
+          "asfis_en": "Nile tilapia",
+          "asfis_name": "Oreochromis niloticus",
+          "asfis_version": "2026.1",
+          "capture": {
+            "aggregation": "sum of reported country/area/environment observations for this ASFIS species code only",
+            "dataset_latest_year": 2024,
+            "flags": {
+              "A": 8,
+              "I": 7
+            },
+            "korea": null,
+            "korea_status": "not_reported",
+            "measure_code": "Q_tlw",
+            "missing_rows": 0,
+            "reported_countries": 15,
+            "series": [
+              {
+                "flags": {
+                  "A": 12,
+                  "I": 1
+                },
+                "missing_rows": 0,
+                "t": 233932,
+                "year": 2015
+              },
+              {
+                "flags": {
+                  "A": 11,
+                  "E": 2,
+                  "I": 1
+                },
+                "missing_rows": 0,
+                "t": 227347.986,
+                "year": 2016
+              },
+              {
+                "flags": {
+                  "A": 13,
+                  "I": 2
+                },
+                "missing_rows": 0,
+                "t": 274048.058,
+                "year": 2017
+              },
+              {
+                "flags": {
+                  "A": 12,
+                  "I": 2
+                },
+                "missing_rows": 0,
+                "t": 290601.604,
+                "year": 2018
+              },
+              {
+                "flags": {
+                  "A": 12,
+                  "I": 3
+                },
+                "missing_rows": 0,
+                "t": 351561.064,
+                "year": 2019
+              },
+              {
+                "flags": {
+                  "A": 10,
+                  "I": 4
+                },
+                "missing_rows": 0,
+                "t": 317222.547,
+                "year": 2020
+              },
+              {
+                "flags": {
+                  "A": 11,
+                  "I": 4
+                },
+                "missing_rows": 0,
+                "t": 329269.746,
+                "year": 2021
+              },
+              {
+                "flags": {
+                  "A": 7,
+                  "I": 7
+                },
+                "missing_rows": 0,
+                "t": 332350.869,
+                "year": 2022
+              },
+              {
+                "flags": {
+                  "A": 9,
+                  "I": 5
+                },
+                "missing_rows": 0,
+                "t": 321427.73,
+                "year": 2023
+              },
+              {
+                "flags": {
+                  "A": 8,
+                  "I": 7
+                },
+                "missing_rows": 0,
+                "t": 320384.318,
+                "year": 2024
+              }
+            ],
+            "top": [
+              {
+                "country": "Egypt",
+                "country_code": "818",
+                "t": 165151
+              },
+              {
+                "country": "Indonesia",
+                "country_code": "360",
+                "t": 57946.931
+              },
+              {
+                "country": "Mali",
+                "country_code": "466",
+                "t": 26044.5
+              },
+              {
+                "country": "Sudan",
+                "country_code": "729",
+                "t": 25665
+              },
+              {
+                "country": "Kenya",
+                "country_code": "404",
+                "t": 17045.062
+              }
+            ],
+            "unit": "tonnes live weight",
+            "world": 320384.318,
+            "year": 2024
+          },
+          "license": "CC BY 4.0 + FAO statistical database terms",
+          "match": "exact scientific name",
+          "note": "종 코드에 직접 보고된 국가·수역·환경별 수량만 합산했습니다. 속·과·혼합종 NEI 생산량은 배분하지 않았습니다. 미보고는 0이 아니며 합계는 보고값 기준입니다.",
+          "production_unit": "tonnes live weight (Q_tlw)",
+          "production_version": "2026.1.0",
+          "source": "FAO FishStat 2026.1.0; ASFIS 2026.1",
+          "url": "https://www.fao.org/fishery/en/collection/global_production",
+          "snapshot_generated": "2026-12-23T16:57:56.393586+00:00",
+          "source_type": "official_source_snapshot",
+          "status": "ok"
+        }
+      ]
+    },
+    "magallana gigas": {
+      "fishbase": [
+        {
+          "authority": "(Thunberg, 1793)",
+          "climate_zone": "subtropical",
+          "common_name": "Giant cupped oyster",
+          "db": "SeaLifeBase",
+          "depth_range": [
+            0,
+            15
+          ],
+          "feeding_type": "filtering plankton",
+          "habitat_type": [
+            "brackish",
+            "marine"
+          ],
+          "iucn_status": "N.E.",
+          "latitude_range": "62N – 21N",
+          "license": "CC BY-NC 4.0",
+          "life_mode": "benthic",
+          "match": "exact scientific name",
+          "max_length_cm": 45,
+          "max_length_type": "SHL",
+          "scientific_name": "Magallana gigas",
+          "source_references": {
+            "depth": 348,
+            "ecology": 348,
+            "feeding": 96217,
+            "length": 348,
+            "species": 348,
+            "stock": 348,
+            "temperature": 76803
+          },
+          "spec_code": 48094,
+          "stock_code": 1167,
+          "stock_level": "species in general",
+          "temp_max": 30,
+          "temp_min": 15,
+          "url": "https://www.sealifebase.org/summary/48094",
+          "version": "26.06",
+          "snapshot_generated": "2026-12-23T16:57:56.393586+00:00",
+          "source_type": "official_source_snapshot",
+          "status": "ok"
+        }
+      ],
+      "fao": [
+        {
+          "aquaculture": {
+            "aggregation": "sum of reported country/area/environment observations for this ASFIS species code only",
+            "dataset_latest_year": 2024,
+            "flags": {
+              "A": 25,
+              "I": 9
+            },
+            "korea": 310075.595,
+            "korea_status": "reported",
+            "measure_code": "Q_tlw",
+            "missing_rows": 0,
+            "reported_countries": 31,
+            "series": [
+              {
+                "flags": {
+                  "A": 28,
+                  "I": 7
+                },
+                "missing_rows": 0,
+                "t": 710174.043,
+                "year": 2015
+              },
+              {
+                "flags": {
+                  "A": 28,
+                  "E": 1,
+                  "I": 6
+                },
+                "missing_rows": 0,
+                "t": 715215.834,
+                "year": 2016
+              },
+              {
+                "flags": {
+                  "A": 26,
+                  "I": 8
+                },
+                "missing_rows": 0,
+                "t": 792881.035,
+                "year": 2017
+              },
+              {
+                "flags": {
+                  "A": 24,
+                  "I": 10
+                },
+                "missing_rows": 0,
+                "t": 779856.222,
+                "year": 2018
+              },
+              {
+                "flags": {
+                  "A": 29,
+                  "I": 6
+                },
+                "missing_rows": 0,
+                "t": 764728.11,
+                "year": 2019
+              },
+              {
+                "flags": {
+                  "A": 32,
+                  "I": 4
+                },
+                "missing_rows": 0,
+                "t": 723148.198,
+                "year": 2020
+              },
+              {
+                "flags": {
+                  "A": 30,
+                  "I": 5
+                },
+                "missing_rows": 0,
+                "t": 735225.546,
+                "year": 2021
+              },
+              {
+                "flags": {
+                  "A": 26,
+                  "I": 10
+                },
+                "missing_rows": 0,
+                "t": 744809.596,
+                "year": 2022
+              },
+              {
+                "flags": {
+                  "A": 27,
+                  "I": 7
+                },
+                "missing_rows": 0,
+                "t": 717864.467,
+                "year": 2023
+              },
+              {
+                "flags": {
+                  "A": 25,
+                  "I": 9
+                },
+                "missing_rows": 0,
+                "t": 714115.517,
+                "year": 2024
+              }
+            ],
+            "top": [
+              {
+                "country": "Republic of Korea",
+                "country_code": "410",
+                "t": 310075.595
+              },
+              {
+                "country": "Japan",
+                "country_code": "392",
+                "t": 149100
+              },
+              {
+                "country": "Taiwan Province of China",
+                "country_code": "158",
+                "t": 112673.063
+              },
+              {
+                "country": "France",
+                "country_code": "250",
+                "t": 80128.529
+              },
+              {
+                "country": "United States of America",
+                "country_code": "840",
+                "t": 23839
+              }
+            ],
+            "unit": "tonnes live weight",
+            "world": 714115.517,
+            "year": 2024
+          },
+          "asfis_code": "OYG",
+          "asfis_en": "Pacific cupped oyster",
+          "asfis_name": "Magallana gigas",
+          "asfis_version": "2026.1",
+          "capture": {
+            "aggregation": "sum of reported country/area/environment observations for this ASFIS species code only",
+            "dataset_latest_year": 2024,
+            "flags": {
+              "A": 9
+            },
+            "korea": 15191.825,
+            "korea_status": "reported",
+            "measure_code": "Q_tlw",
+            "missing_rows": 0,
+            "reported_countries": 9,
+            "series": [
+              {
+                "flags": {
+                  "A": 10,
+                  "I": 1
+                },
+                "missing_rows": 0,
+                "t": 30827.705,
+                "year": 2015
+              },
+              {
+                "flags": {
+                  "A": 11,
+                  "I": 1
+                },
+                "missing_rows": 0,
+                "t": 23160.688,
+                "year": 2016
+              },
+              {
+                "flags": {
+                  "A": 11,
+                  "I": 1
+                },
+                "missing_rows": 0,
+                "t": 24387.286,
+                "year": 2017
+              },
+              {
+                "flags": {
+                  "A": 10,
+                  "I": 1,
+                  "N": 1
+                },
+                "missing_rows": 0,
+                "t": 47787.172,
+                "year": 2018
+              },
+              {
+                "flags": {
+                  "A": 12,
+                  "I": 1
+                },
+                "missing_rows": 0,
+                "t": 43920.756,
+                "year": 2019
+              },
+              {
+                "flags": {
+                  "A": 11
+                },
+                "missing_rows": 0,
+                "t": 28047.869,
+                "year": 2020
+              },
+              {
+                "flags": {
+                  "A": 11
+                },
+                "missing_rows": 0,
+                "t": 26025.149,
+                "year": 2021
+              },
+              {
+                "flags": {
+                  "A": 12
+                },
+                "missing_rows": 0,
+                "t": 25098.072,
+                "year": 2022
+              },
+              {
+                "flags": {
+                  "A": 11
+                },
+                "missing_rows": 0,
+                "t": 23122.769,
+                "year": 2023
+              },
+              {
+                "flags": {
+                  "A": 9
+                },
+                "missing_rows": 0,
+                "t": 15606.789,
+                "year": 2024
+              }
+            ],
+            "top": [
+              {
+                "country": "Republic of Korea",
+                "country_code": "410",
+                "t": 15191.825
+              },
+              {
+                "country": "Ireland",
+                "country_code": "372",
+                "t": 175.5
+              },
+              {
+                "country": "Denmark",
+                "country_code": "208",
+                "t": 67
+              },
+              {
+                "country": "Taiwan Province of China",
+                "country_code": "158",
+                "t": 56.614
+              },
+              {
+                "country": "United Kingdom of Great Britain and Northern Ireland",
+                "country_code": "826",
+                "t": 55.217
+              }
+            ],
+            "unit": "tonnes live weight",
+            "world": 15606.789,
+            "year": 2024
+          },
+          "license": "CC BY 4.0 + FAO statistical database terms",
+          "match": "exact scientific name",
+          "note": "종 코드에 직접 보고된 국가·수역·환경별 수량만 합산했습니다. 속·과·혼합종 NEI 생산량은 배분하지 않았습니다. 미보고는 0이 아니며 합계는 보고값 기준입니다.",
+          "production_unit": "tonnes live weight (Q_tlw)",
+          "production_version": "2026.1.0",
+          "source": "FAO FishStat 2026.1.0; ASFIS 2026.1",
+          "url": "https://www.fao.org/fishery/en/collection/global_production",
+          "snapshot_generated": "2026-12-23T16:57:56.393586+00:00",
+          "source_type": "official_source_snapshot",
+          "status": "ok"
+        }
+      ]
+    },
+    "danio rerio": {
+      "fishbase": [
+        {
+          "authority": "(Hamilton, 1822)",
+          "climate_zone": "tropical",
+          "common_name": "Zebra danio",
+          "db": "FishBase",
+          "feeding_type": "hunting macrofauna (predator)",
+          "habitat_type": [
+            "freshwater"
+          ],
+          "iucn_assessed": "2009-10-09",
+          "iucn_status": "LC",
+          "latitude_range": "33N – 8N",
+          "license": "CC BY-NC 4.0",
+          "life_mode": "benthopelagic",
+          "match": "exact scientific name",
+          "max_length_cm": 3.819,
+          "max_length_type": "SL",
+          "scientific_name": "Danio rerio",
+          "source_references": {
+            "ecology": 4832,
+            "feeding": 4832,
+            "length": 137577,
+            "species": 4832,
+            "stock": 41236,
+            "temperature": 1672,
+            "trophic": 58913
+          },
+          "spec_code": 4653,
+          "stock_code": 4841,
+          "stock_level": "species in general",
+          "temp_max": 24,
+          "temp_min": 18,
+          "trophic_basis": "DietTroph",
+          "trophic_level": 3.11,
+          "url": "https://www.fishbase.se/summary/4653",
+          "version": "26.06",
+          "snapshot_generated": "2026-12-23T16:57:56.393586+00:00",
+          "source_type": "official_source_snapshot",
+          "status": "ok"
+        }
+      ],
+      "fao": [
+        {
+          "aquaculture": null,
+          "asfis_code": "DAI",
+          "asfis_en": "Zebra danio",
+          "asfis_name": "Danio rerio",
+          "asfis_version": "2026.1",
+          "capture": null,
+          "license": "CC BY 4.0 + FAO statistical database terms",
+          "match": "exact scientific name",
+          "note": "종 코드에 직접 보고된 국가·수역·환경별 수량만 합산했습니다. 속·과·혼합종 NEI 생산량은 배분하지 않았습니다. 미보고는 0이 아니며 합계는 보고값 기준입니다.",
+          "production_unit": "tonnes live weight (Q_tlw)",
+          "production_version": "2026.1.0",
+          "source": "FAO FishStat 2026.1.0; ASFIS 2026.1",
+          "url": "https://www.fao.org/fishery/en/collection/global_production",
+          "snapshot_generated": "2026-12-23T16:57:56.393586+00:00",
+          "source_type": "official_source_snapshot",
+          "status": "ok"
+        }
+      ]
+    }
+  }
+}

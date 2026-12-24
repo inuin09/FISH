@@ -392,8 +392,16 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
       .toLowerCase()
       .replace(/\s+/g, " ")
       .trim();
-  function casInfo(x) {
-    const m = S.casmap[nameKey(x.name)] || null,
+  // 논문별 조회본이 있으면 빈 결과도 그 조회본의 일부입니다. 공용 캐시는 구버전 논문에만 사용합니다.
+  const hasExternalSnapshot = (d = S.data[S.sel]) =>
+    !!d && Object.hasOwn(d, "external_snapshot");
+  function externalMap(kind, d = S.data[S.sel]) {
+    return hasExternalSnapshot(d)
+      ? d.external_snapshot?.[kind] || {}
+      : S[kind] || {};
+  }
+  function casInfo(x, d) {
+    const m = externalMap("casmap", d)[nameKey(x.name)] || null,
       own = validCas(x.cas) ? String(x.cas).trim() : "";
     if (own && x.cas_source === "paper")
       return {
@@ -413,6 +421,45 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     if (m) return { cas: own, src: own ? "model" : "none", m };
     return { cas: own, src: own ? "model" : "none", m: null, pending: true };
   }
+  // 외부 조회를 저장하는 시점에만 국내 배포 목록을 복사합니다. 기존 조회본은 자동 보충하지 않습니다.
+  function captureDomesticReference(d, result) {
+    const reference = {
+      basis_date: S.krDate || "",
+      source: "kr_reg.json",
+      by_cas: {},
+    };
+    const lookupContext = { external_snapshot: result };
+    for (const toxicant of d.toxicants || []) {
+      const ci = casInfo(toxicant, lookupContext);
+      if (!["paper", "db"].includes(ci.src) || !validCas(ci.cas)) continue;
+      const record = krOf(ci.cas);
+      if (record) reference.by_cas[ci.cas] = structuredClone(record);
+    }
+    return reference;
+  }
+  function domesticReferenceFor(cas, d = S.data[S.sel]) {
+    if (hasExternalSnapshot(d)) {
+      const reference = d.external_snapshot?.domestic_reference;
+      const record = reference?.by_cas?.[cas];
+      return record
+        ? {
+            record,
+            basis_date: reference.basis_date || "",
+            source: reference.source || "kr_reg.json",
+            mode: "paper_snapshot",
+          }
+        : null;
+    }
+    const record = krOf(cas);
+    return record
+      ? {
+          record,
+          basis_date: S.krDate || "",
+          source: "kr_reg.json",
+          mode: "legacy_reference",
+        }
+      : null;
+  }
   const CASLABEL = {
     paper: "논문",
     db: "DB 확인",
@@ -420,7 +467,7 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     model: "모델 추정 · 확인 필요",
     none: "",
   };
-  function casCell(ci) {
+  function casCell(ci, d) {
     const m = ci.m,
       tag =
         ci.src === "paper"
@@ -440,7 +487,7 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     const basis = m
       ? `<div class="src">${esc(m.basis || "")}${m.name_kor ? " · 국문명 " + esc(m.name_kor) : ""} · 조회일 ${esc(m.fetched || "")}</div>`
       : "";
-    const k = ci.cas ? S.kosha[ci.cas] : null;
+    const k = ci.cas ? externalMap("kosha", d)[ci.cas] : null;
     const ks =
       k && k.status === "ok"
         ? `<span class="tag ok">KOSHA MSDS 연동</span><div class="src">KOSHA ${esc(k.name_kor)} · 물질 ID ${esc(k.chem_id)}</div>`
@@ -465,8 +512,8 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
       return `<p class="note2">${esc(data.reason || data.status)}</p>`;
     return `<h4>한국환경공단 실시간 조회</h4><p class="note2">${esc(data.reason || "")}</p>${(data.records || []).map((record) => `<p>${esc(record.name_kor || record.name_eng)}</p><div class="scroll"><table><thead><tr><th>분류</th><th>고유번호</th><th>농도·조건</th><th>예외</th><th>근거 고시</th></tr></thead><tbody>${(record.classifications || []).map((c) => `<tr><td>${esc(c.classification)}</td><td>${esc(c.number)}</td><td>${esc(c.concentration)}</td><td>${esc(c.exceptions)}</td><td>${esc(c.notice)} ${esc(c.notice_date)}</td></tr>`).join("") || `<tr><td colspan="5">응답에 분류 상세가 없습니다.</td></tr>`}</tbody></table></div>`).join("")}<p class="src">${esc(data.source_url || "한국환경공단")} · 조회일 ${esc(data.fetched || "")}</p>`;
   }
-  function koshaCard(cas, ci) {
-    const k = cas ? S.kosha[cas] : null;
+  function koshaCard(cas, ci, d) {
+    const k = cas ? externalMap("kosha", d)[cas] : null;
     if (!cas) return `<p class="note">CAS가 확정되면 표시됩니다.</p>`;
     if (!k)
       return `<p class="note">KOSHA 조회 결과가 없습니다. 위의 ‘외부 DB 조회’ 버튼으로 연결 상태와 조회 결과를 확인할 수 있습니다.</p>`;
@@ -529,6 +576,7 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
       "del",
       "redo",
       "again",
+      "retryFailed",
       "again2",
       "enrich",
       "ptsel",
@@ -539,7 +587,7 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
       "[data-catsave], select[data-cc], select[id^='cs']",
     ))
       element.disabled = locked;
-    for (const id of ["redo", "again", "again2", "enrich"]) {
+    for (const id of ["redo", "again", "again2", "retryFailed", "enrich"]) {
       if ($(id)) $(id).disabled = locked || !S.serviceReady;
     }
     $("retryService").disabled = isWorking();
@@ -721,8 +769,11 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
   }
   const toBlob = (c, type = "image/jpeg", q = 0.85) =>
     new Promise((r) => c.toBlob(r, type, q));
-  async function pageImage(pdf, n) {
-    return toBlob(await renderPage(pdf, n, 1500));
+  async function pageImage(pdf, n, kind = "page") {
+    // 표의 작은 위첨자와 ± 기호는 JPEG 손실을 피하고 더 큰 PNG로 전달합니다.
+    return kind === "table"
+      ? toBlob(await renderPage(pdf, n, 2000), "image/png")
+      : toBlob(await renderPage(pdf, n, 1500));
   }
   function cropCanvas(c, box, pad = 0) {
     const cl = (v) => Math.max(0, Math.min(1, +v));
@@ -765,6 +816,7 @@ Task: rebuild ${tb.label} ("${tb.caption || ""}") of this article as data so it 
 ${withImg ? "The attached image is the page that holds it: use it for the row and column layout." : ""}
 Return {"label":"${tb.label}","caption":"full caption as printed","page":${+tb.page || 1},"columns":["header cell"],"rows":[["cell"]],"notes":"footnotes as printed"}
 - Copy every cell exactly as printed (numbers, ±, superscript letters, units). Do not compute, round or translate.
+- Superscript significance letters are source data: copy each printed letter independently. Never infer or recompute letters from the ordering of means or adjacent rows. If a letter is unreadable, mark [?] and explain in notes rather than guessing.
 - If the header has two levels, join them with " / " (e.g. "2 weeks / Control") so columns is a single row.
 - Every row has exactly as many cells as columns; use "" for an empty cell. Keep section rows (e.g. a tissue name spanning the row) as a row with the name in the first cell.
 - Leave out printed line numbers. If the table continues on the next page, include the continuation.
@@ -818,7 +870,9 @@ ${ps.map((p) => `=== Page ${p} ===\n${doc.pages[p - 1]}`).join("\n\n")}`;
           for (const f of fs) {
             const region = regions.get(f.label);
             if (
-              region.crop_status !== "pdf_image_region" ||
+              !["pdf_image_region", "pdf_graphics_region"].includes(
+                region.crop_status,
+              ) ||
               imageBlobs.length >= (limits.images.maxCount || 4)
             )
               continue;
@@ -865,7 +919,12 @@ ${ps.map((p) => `=== Page ${p} ===\n${doc.pages[p - 1]}`).join("\n\n")}`;
                   const native = FishFigures.resolveRegion(adjacent, {
                     label: f.label,
                   });
-                  if (native.crop_status !== "pdf_image_region") continue;
+                  if (
+                    !["pdf_image_region", "pdf_graphics_region"].includes(
+                      native.crop_status,
+                    )
+                  )
+                    continue;
                   region = native;
                   c = await renderPage(doc.pdf, q, 2400);
                   fp = q;
@@ -885,6 +944,7 @@ ${ps.map((p) => `=== Page ${p} ===\n${doc.pages[p - 1]}`).join("\n\n")}`;
                 crop_status: region.crop_status,
                 region_method: region.region_method,
                 crop_box: region.box,
+                model_box: Array.isArray(a.box) ? a.box : null,
                 crop_reason: region.reason,
                 needs_review: true,
               });
@@ -965,7 +1025,9 @@ ${ps.map((p) => `=== Page ${p} ===\n${doc.pages[p - 1]}`).join("\n\n")}`;
         const tb = tabs[k++];
         try {
           const img =
-            canImg && +tb.page ? [await pageImage(doc.pdf, +tb.page)] : null;
+            canImg && +tb.page
+              ? [await pageImage(doc.pdf, +tb.page, "table")]
+              : null;
           const out = await sample.json(promptTable(doc, tb, !!img), {
             signal,
             modelTier: "default",
@@ -1111,6 +1173,36 @@ ${doc.text}`;
       );
     return out[field];
   }
+  const resultRowTemplate = {
+    group_id: "G1",
+    toxicant_id: "T1",
+    organism_id: "O1",
+    tissue: "as written",
+    endpoint_category: CATS.join("|"),
+    endpoint: "as written",
+    endpoint_std: "Full name (Abbreviation)",
+    concentration_value: "",
+    concentration_unit: "",
+    concentration_text: "as written",
+    duration_value: "",
+    duration_unit: "",
+    duration_text: "as written",
+    phase: "exposure|recovery",
+    mean: "",
+    sd: "",
+    se: "",
+    n: "",
+    value_unit: "",
+    response: "Increase|Decrease|No change|Not reported",
+    significance: "as printed",
+    value_source: "text|table|graph_estimate",
+    figure_table: "",
+    source_page: 1,
+    source_line: null,
+    source_text: "",
+    missing_reason: "",
+    ...FishStatistics.rowSchema,
+  };
   function promptSection(doc, ov, sec, withImg) {
     const ctx = {
       toxicants: ov.toxicants.map((t) => ({ id: t.id, name: t.name })),
@@ -1131,7 +1223,7 @@ ${doc.text}`;
 
 Already identified: ${JSON.stringify(ctx)}
 Target: results subsection ${sec.id} "${sec.title}" (figures: ${(sec.figures || []).join(", ") || "none"}; tables: ${(sec.tables || []).join(", ") || "none"}).
-Use the Methods for units and conditions, but extract results only for this subsection, including values in the tables it cites.`;
+Use the Methods for units and conditions. ${sec.part === "text" ? "Extract narrative findings and figure evidence only; cited table cells are handled by separate tasks." : sec.part === "table" ? `Extract values only from ${sec.target_table}, associated with this subsection.` : "Extract results only for this subsection, including values in the tables it cites."}`;
     if (sec.kind === "integrated" || sec.kind === "prediction")
       return `${head}
 Return {"analyses":[{"group_id":"G1","group":"Integrated|Prediction","method":"PCA|IBR|Heatmap|Correlation|Clustering|MLR|Random forest|XGBoost|Decision tree|SVM|ANN|GBM|k-NN|PLS|Logistic regression|QSAR|SSD|Other","title":"","variables":"","key_findings":["(Korean)"],"values":[{"label":"","value":""}],"figure_table":"","source_page":1,"source_line":null,"source_text":""}]}
@@ -1139,38 +1231,10 @@ Return {"analyses":[{"group_id":"G1","group":"Integrated|Prediction","method":"P
 
 ARTICLE TEXT:
 ${doc.text}`;
-    const rowTemplate = {
-      group_id: "G1",
-      toxicant_id: "T1",
-      organism_id: "O1",
-      tissue: "as written",
-      endpoint_category: CATS.join("|"),
-      endpoint: "as written",
-      endpoint_std: "Full name (Abbreviation)",
-      concentration_value: "",
-      concentration_unit: "",
-      concentration_text: "as written",
-      duration_value: "",
-      duration_unit: "",
-      duration_text: "as written",
-      phase: "exposure|recovery",
-      mean: "",
-      sd: "",
-      se: "",
-      n: "",
-      value_unit: "",
-      response: "Increase|Decrease|No change|Not reported",
-      significance: "as printed",
-      value_source: "text|table|graph_estimate",
-      figure_table: "",
-      source_page: 1,
-      source_line: null,
-      source_text: "",
-      missing_reason: "",
-      ...FishStatistics.rowSchema,
-    };
     return `${head}
-Return {"rows":[${JSON.stringify(rowTemplate)}]}. Omit unused optional statistic/evidence fields; do not repeat empty placeholders.
+Return compact JSON {"columns":["endpoint","mean","se",...],"rows":[["RBC",230.5,14.3,...],...]}. Allowed columns and meanings: ${JSON.stringify(resultRowTemplate)}.
+Use only columns needed by this task. List each column name once. Each row MUST have exactly the same number of values in the same column order; use null for a missing cell. Nested evidence arrays/objects are cells. Do not repeat field names in each row. Preserve all reported values, controls, source locations and statistic types.
+${sec.part === "table" ? `This task covers ONLY ${sec.target_table}. Extract all its endpoint × treatment × time cells; exclude other tables and textual summary rows.` : sec.part === "text" ? "This task covers narrative findings and figure evidence, including graph values when graph reading is requested below. Referenced table cells have separate tasks: do not transcribe their numeric cells here." : ""}
 - One row per endpoint x tissue x concentration x duration reported in this subsection. Preserve controls and distinct experiments; do not merge independent cohorts or infer n from a different experiment. Identify pooled samples explicitly in source_text.
 - Attached page images may contain tables as well as figures. Use table images to resolve OCR/font corruption of ±, exponents and significance letters; never split a malformed numeric text by guessing. Copy reported table statistics exactly, keeping mean, median, SD and SE separate. A fold change or percentage is a comparison value, never a sample mean.
 - Toxicokinetic / toxicodynamic metrics use statistic_type "estimate", value and value_unit, unless the source explicitly reports a mean.
@@ -1270,10 +1334,16 @@ ${doc.text}`;
       .slice(0, 60) || "p" + Date.now();
 
   /* again: 같은 논문을 PDF로 다시 추출해 같은 자리에 덮어씀 (유형 변경 후 재추출, 4차 문의 47 ⓑ) */
-  async function extract(again) {
+  async function extract(again, { retryFailed = false } = {}) {
     if (!S.storageReady || S.busy || S.enriching || S.mutating || !S.file)
       return;
     const sample = FishRuntime.createSample();
+    const old = again ? S.data[again] : null;
+    const retry =
+      retryFailed && old
+        ? FishExtraction.retryPlan(old, S.rows[again] || [])
+        : null;
+    if (retryFailed && (!retry?.tasks.length || isRev(old))) return;
 
     S.busy = true;
     updateControls();
@@ -1282,7 +1352,8 @@ ${doc.text}`;
     const withImg = $("graph").checked,
       sig = S.ctl.signal;
     const started = new Date().toISOString();
-    let fingerprint = "";
+    let fingerprint = "",
+      checkpointSaved = false;
     const st = [
       { t: "PDF 읽기" },
       { t: "논문 개요·유형·물질 분류·생물·조건 추출" },
@@ -1290,6 +1361,10 @@ ${doc.text}`;
     try {
       step(st, 0, "run");
       fingerprint = await fileHash(S.file);
+      if (retryFailed && fingerprint !== old.meta?.file_sha256)
+        throw new Error(
+          "실패 구간 재시도에는 처음 사용한 것과 동일한 PDF가 필요합니다.",
+        );
       if (
         !again &&
         S.batch &&
@@ -1343,10 +1418,12 @@ ${doc.text}`;
           throw { code: "cancelled" };
       }
       step(st, 1, "run");
-      const ov = await sample.json(promptOverview(doc), {
-        signal: sig,
-        modelTier: "default",
-      });
+      const ov = retryFailed
+        ? structuredClone(old)
+        : await sample.json(promptOverview(doc), {
+            signal: sig,
+            modelTier: "default",
+          });
       if (!ov.publication || typeof ov.publication.title !== "string")
         throw new Error("논문 개요 응답 형식이 올바르지 않습니다.");
       for (const k of [
@@ -1362,11 +1439,10 @@ ${doc.text}`;
       ])
         requireArray(ov, k);
       ov.publication = ov.publication || {};
-      const old = again ? S.data[again] : null,
-        forced =
-          old?.publication?.paper_type_source === "manual"
-            ? old.publication.paper_type
-            : "";
+      const forced =
+        old?.publication?.paper_type_source === "manual"
+          ? old.publication.paper_type
+          : "";
       if (forced) {
         ov.publication.paper_type = forced;
         ov.publication.paper_type_source = "manual";
@@ -1388,21 +1464,74 @@ ${doc.text}`;
         "done",
         `논문 개요 추출 · 유형 ${ov.publication.paper_type}${review ? " → 리뷰 화면" : ""}`,
       );
-      const rows = [],
-        analyses = [],
-        failed = [],
+      const rows = retry ? structuredClone(retry.retainedRows) : [],
+        analyses = retry ? structuredClone(retry.retainedAnalyses) : [],
+        failed = retry
+          ? (old.meta.failed_sections || []).filter(
+              (id) => !retry.tasks.some((task) => task.id === id),
+            )
+          : [],
+        failedTasks = [],
         studies = [];
       let findings = null;
-      const secs = review
+      const sectionList = review
         ? ov.review_sections.length
           ? ov.review_sections
           : [{ id: "all", title: "본문 전체" }]
         : ov.results_sections.length
           ? ov.results_sections
           : [{ id: "all", title: "결과 전체", kind: "endpoint" }];
+      const secs = retry
+        ? retry.tasks
+        : review
+          ? sectionList.map((section) => ({ ...section, task_id: section.id }))
+          : FishExtraction.tasks(sectionList);
       const base = st.length;
-      secs.forEach((s) => st.push({ t: `${s.id} ${s.title}` }));
+      secs.forEach((s) =>
+        st.push({
+          t: `${s.id} ${s.title}${s.part ? " · " + (s.target_table || "본문") : ""}`,
+        }),
+      );
       const limits = withImg ? await sample.limits().catch(() => null) : null;
+      const completedTasks = new Set();
+      const currentRun = () => ({
+        started_at: started,
+        prompt_version: "fish-openai-v4",
+        context_mode: $("focused").checked ? "focused-pages" : "full-text",
+        graph_reading: !!images_used(withImg, limits),
+        statistics_version: FishStatistics.VERSION,
+        tasks: secs.map((task) => task.task_id),
+        completed_tasks: [...completedTasks],
+        api_calls: structuredClone(sample.calls),
+      });
+      // 한 작업이 끝날 때마다 저장하므로 이후 취소·제한 응답에도 성공한 유료 작업을 보존합니다.
+      const checkpointRetry = async () => {
+        if (!retry) return;
+        const pending = secs.filter(
+          (task) => !completedTasks.has(task.task_id),
+        );
+        const remainingSections = [
+          ...failed.filter((id) => !secs.some((task) => task.id === id)),
+          ...pending.map((task) => task.id),
+        ];
+        const snapshot = {
+          ...old,
+          analyses: structuredClone(analyses),
+          meta: FishExtraction.retryMetadata(
+            old.meta,
+            currentRun(),
+            remainingSections,
+            pending.map((task) => task.task_id),
+          ),
+        };
+        await savePaper(
+          again,
+          { ...prev, nrows: rows.length },
+          snapshot,
+          structuredClone(rows),
+        );
+        checkpointSaved = true;
+      };
       let i = 0;
       const work = async () => {
         while (i < secs.length) {
@@ -1425,6 +1554,8 @@ ${doc.text}`;
                     {
                       ...r,
                       section: `${sec.id} ${sec.title}`,
+                      extraction_task: sec.task_id,
+                      extraction_prompt_version: "fish-openai-v4",
                     },
                     { graphRequested: withImg },
                   ),
@@ -1449,7 +1580,13 @@ ${doc.text}`;
                 ].slice(0, limits.images.maxCount);
                 if (pages.length)
                   images = await Promise.all(
-                    pages.map((p) => pageImage(doc.pdf, p)),
+                    pages.map((p) =>
+                      pageImage(
+                        doc.pdf,
+                        p,
+                        sec.tables?.length ? "table" : "page",
+                      ),
+                    ),
                   );
               }
               const out = await sample.json(
@@ -1462,25 +1599,31 @@ ${doc.text}`;
               );
               if (sec.kind === "integrated" || sec.kind === "prediction")
                 requireArray(out, "analyses").forEach((a) =>
-                  analyses.push(
-                    {
-                      ...a,
-                      group:
-                        a.group ||
-                        (sec.kind === "prediction"
-                          ? "Prediction"
-                          : "Integrated"),
-                      section: `${sec.id} ${sec.title}`,
-                    },
-                    { graphRequested: withImg },
-                  ),
+                  analyses.push({
+                    ...a,
+                    group:
+                      a.group ||
+                      (sec.kind === "prediction" ? "Prediction" : "Integrated"),
+                    section: `${sec.id} ${sec.title}`,
+                    extraction_task: sec.task_id,
+                    extraction_prompt_version: "fish-openai-v4",
+                  }),
                 );
               else
-                requireArray(out, "rows").forEach((r) =>
+                FishExtraction.resultRows(
+                  out,
+                  Object.keys(resultRowTemplate),
+                ).forEach((r) =>
                   rows.push(
                     FishStatistics.normalizeRow(
                       {
                         ...r,
+                        extraction_task: sec.task_id,
+                        extraction_prompt_version: "fish-openai-v4",
+                        extracted_at: started,
+                        graph_reading_requested: withImg,
+                        evidence_type: "Primary evidence",
+                        verification_status: "미검증",
                         section: `${sec.id} ${sec.title}`,
                       },
                       { graphRequested: withImg },
@@ -1488,17 +1631,22 @@ ${doc.text}`;
                   ),
                 );
             }
+            completedTasks.add(sec.task_id);
             step(st, si, "done");
           } catch (e) {
             if (
               e?.code === "cancelled" ||
               e?.code === "not_granted" ||
               e?.code === "rate_limited"
-            )
+            ) {
+              await checkpointRetry();
               throw e;
-            failed.push(sec.id);
+            }
+            if (!failed.includes(sec.id)) failed.push(sec.id);
+            failedTasks.push(sec.task_id);
             step(st, si, "err", `${sec.id} ${sec.title} — ${errMsg(e)}`);
           }
+          await checkpointRetry();
         }
       };
       await work(); // 비용과 중지 동작을 예측하기 쉽도록 순차 처리합니다.
@@ -1568,22 +1716,19 @@ ${doc.text}`;
           failed.push("findings");
           step(st, fi, "err", "Integrated findings — " + errMsg(e));
         }
-      } else
-        rows.forEach((r) => {
-          r.evidence_type = "Primary evidence";
-          r.verification_status = "미검증";
-        });
-      const ft = $("figs").checked
-        ? await figTables(
-            sample,
-            doc,
-            ov.figures,
-            ov.tables,
-            st,
-            sig,
-            ov.publication.graphical_abstract,
-          )
-        : {};
+      }
+      const ft =
+        !retryFailed && $("figs").checked
+          ? await figTables(
+              sample,
+              doc,
+              ov.figures,
+              ov.tables,
+              st,
+              sig,
+              ov.publication.graphical_abstract,
+            )
+          : {};
       if (
         (ft.tabledata || []).some((t) => t.error) ||
         (ft.figimgs || []).some((f) => /처리 실패/.test(f.reason))
@@ -1595,23 +1740,34 @@ ${doc.text}`;
         id = slug(normDoi(pub.doi || doc.doi) || pub.title || S.file.name);
         while (S.papers.some((p) => p.id === id)) id += "-2";
       }
-      const meta = {
-        provider: "openai",
-        prompt_version: "fish-openai-v3",
-        statistics_version: FishStatistics.VERSION,
-        figure_version: FishFigures.VERSION,
-        file_sha256: fingerprint,
-        started_at: started,
-        context_mode: $("focused").checked ? "focused-pages" : "full-text",
-        status: failed.length ? "partial" : "complete",
-        api_calls: structuredClone(sample.calls),
-        file_name: S.file.name,
-        pages: doc.pages.length,
-        line_numbers: doc.lineNumbers,
-        graph_reading: !!images_used(withImg, limits),
-        extracted: today(),
-        failed_sections: failed,
-      };
+      const meta = retry
+        ? FishExtraction.retryMetadata(
+            old.meta,
+            currentRun(),
+            failed,
+            failedTasks,
+          )
+        : {
+            provider: "openai",
+            prompt_version: "fish-openai-v4",
+            statistics_version: FishStatistics.VERSION,
+            figure_version: FishFigures.VERSION,
+            file_sha256: fingerprint,
+            started_at: started,
+            context_mode: $("focused").checked ? "focused-pages" : "full-text",
+            status: failed.length ? "partial" : "complete",
+            api_calls: FishExtraction.callsForRun(
+              structuredClone(sample.calls),
+              currentRun(),
+            ),
+            file_name: S.file.name,
+            pages: doc.pages.length,
+            line_numbers: doc.lineNumbers,
+            graph_reading: !!images_used(withImg, limits),
+            extracted: today(),
+            failed_sections: failed,
+            failed_tasks: failedTasks,
+          };
       const data = {
         ...ov,
         analyses,
@@ -1657,13 +1813,13 @@ ${doc.text}`;
       await savePaper(id, summary, data, rows);
       step(st, st.length - 1, "done");
       $("upmsg").textContent = failed.length
-        ? `저장했습니다. 실패한 소제목 ${failed.join(", ")}은 비어 있습니다.`
+        ? `저장했습니다. 일부 작업에 실패한 소제목: ${failed.join(", ")}. 성공한 작업은 보존했습니다.`
         : "저장했습니다.";
       S.sel = id;
       S.tab = "pub";
       S.grp = null;
       render();
-      if ($("external").checked)
+      if (!retryFailed && $("external").checked)
         await enrichPaper(id, sig, { withinExtraction: true }).catch((e) => {
           if (sig.aborted) throw e;
           $("upmsg").textContent += " 외부 DB 조회 실패: " + errMsg(e);
@@ -1673,18 +1829,20 @@ ${doc.text}`;
       $("upmsg").textContent = errMsg(e);
       const o = localLoad();
       o.runs ||= [];
-      o.runs.push({
-        file_name: S.file?.name,
-        file_sha256: fingerprint,
-        started_at: started,
-        status: sig.aborted ? "cancelled" : "failed",
-        error: errMsg(e),
-        api_calls: structuredClone(sample.calls),
-      });
+      if (!checkpointSaved)
+        o.runs.push({
+          file_name: S.file?.name,
+          file_sha256: fingerprint,
+          started_at: started,
+          status: sig.aborted ? "cancelled" : "failed",
+          error: errMsg(e),
+          api_calls: structuredClone(sample.calls),
+        });
       await localSave(o).catch(() => {});
       return "failed";
     } finally {
       S.busy = false;
+      if (checkpointSaved) render();
       updateControls();
       $("stop").hidden = true;
     }
@@ -1902,7 +2060,7 @@ ${doc.text}`;
   const sumTox = (d) =>
     (d.toxicants || []).map((t) => {
       const c = toxCat(t),
-        ci = casInfo(t);
+        ci = casInfo(t, d);
       return {
         name: t.name,
         cas: t.cas || "",
@@ -1957,7 +2115,7 @@ ${doc.text}`;
     const banner = mism
       ? `<div class="banner"><span>${pub.paper_type_source === "manual" ? `논문 유형을 <b>${esc(ptype)}</b>(으)로 바꿨습니다. 화면 구성이 달라지므로 <b>재추출이 필요</b>합니다.` : `이 논문은 <b>${esc(ptype)}</b>이지만 리뷰 전용 구조가 생기기 전(${esc(d.meta?.extracted || "")})에 원저와 같은 구조로 추출되었습니다. 그대로 두었으며, PDF를 다시 올려 재추출하면 Reviewed studies·Integrated findings로 바뀝니다.`}</span><button id="again2">PDF로 다시 추출</button></div>`
       : "";
-    sh.innerHTML = `<div class="head"><h2>${esc(pub.title || p.title)}</h2><div class="meta">${esc(show(pub.authors))}</div><div class="meta">${t(pub.journal)} · ${t(pub.year)}${doi ? ` · <a href="https://doi.org/${esc(doi)}">doi:${esc(doi)}</a>` : ""} · <span class="ptype">${esc(ptype)}</span> · 추출 ${esc(d.meta?.extracted)} · ${esc(d.meta?.file_name)}</div><div class="hbtn"><button id="redo">그림·표 다시 추출</button><button id="again">PDF로 다시 추출</button><button id="enrich">외부 DB 조회</button><button id="del">이 논문 삭제</button></div>${banner}</div>
+    sh.innerHTML = `<div class="head"><h2>${esc(pub.title || p.title)}</h2><div class="meta">${esc(show(pub.authors))}</div><div class="meta">${t(pub.journal)} · ${t(pub.year)}${doi ? ` · <a href="https://doi.org/${esc(doi)}">doi:${esc(doi)}</a>` : ""} · <span class="ptype">${esc(ptype)}</span> · 추출 ${esc(d.meta?.extracted)} · ${esc(d.meta?.file_name)}</div><div class="hbtn"><button id="redo">그림·표 다시 추출</button><button id="again">PDF로 다시 추출</button>${!rev && FishExtraction.retryPlan(d, S.rows[p.id] || []).tasks.length ? '<button id="retryFailed">실패 구간만 재시도</button>' : ""}<button id="enrich">외부 DB 조회</button><button id="del">이 논문 삭제</button></div>${banner}</div>
   <nav class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${S.tab === k ? "sel" : ""}">${l}</button>`).join("")}</nav><div id="pane" class="pane"></div>`;
     $("del").onclick = async () => {
       if (!S.storageReady || isWorking()) return;
@@ -1992,6 +2150,14 @@ ${doc.text}`;
       )
         extract(p.id);
     };
+    if ($("retryFailed"))
+      $("retryFailed").onclick = () => {
+        if (!S.file) {
+          $("upmsg").textContent = "처음 사용한 동일 PDF를 먼저 선택하세요.";
+          return;
+        }
+        extract(p.id, { retryFailed: true });
+      };
     $("again").onclick = againFn;
     if ($("again2")) $("again2").onclick = againFn;
     const pane = $("pane");
@@ -2136,6 +2302,14 @@ ${doc.text}`;
 </div><div class="card"><h3>추출 정보</h3>${kv([
       ["모델", t(m.api_calls?.[0]?.model)],
       ["프롬프트 버전", t(m.prompt_version)],
+      ...(m.latest_prompt_version
+        ? [
+            [
+              "최근 부분 재추출",
+              `${esc(m.latest_prompt_version)} · 최초 개요·그림의 출처는 유지`,
+            ],
+          ]
+        : []),
       ["추출 상태", t(m.status)],
       ["문맥 범위", t(m.context_mode)],
       ["API 호출", String(m.api_calls?.length || 0)],
@@ -2181,6 +2355,8 @@ ${doc.text}`;
       not_configured: "설정 필요",
       unsupported: "자동 연동 미지원",
       skipped: "조회 조건 미충족",
+      manual_check_required: "원문 확인 필요",
+      partial: "일부 자료 연결",
     };
     return `<div class="card from-ext"><h3>외부 DB 조회 기록</h3><div class="scroll"><table><thead><tr><th>출처</th><th>조회 대상</th><th>상태</th><th>설명</th></tr></thead><tbody>${d.external_lookups.map((r) => `<tr><td>${esc(r.provider || r.source || "")}</td><td>${esc(r.query || r.name || r.cas || "")}</td><td>${esc(statuses[r.status] || r.status)}</td><td>${esc(r.reason || r.message || r.note || r.error || "")}${(r.source_url || r.url) && /^https?:\/\//.test(r.source_url || r.url) ? ` <a href="${esc(r.source_url || r.url)}" target="_blank" rel="noopener noreferrer">출처</a>` : ""}</td></tr>`).join("")}</tbody></table></div><p class="note2">일치 자료가 없거나 조회에 실패했다는 결과는 안전·비규제를 의미하지 않습니다. 논문 원문과 외부 조회 자료는 분리해 보관합니다.</p></div>`;
   }
@@ -2199,6 +2375,7 @@ ${doc.text}`;
   function figureStatus(f) {
     const labels = {
       pdf_image_region: "PDF 이미지 경계로 저장",
+      pdf_graphics_region: "PDF 그리기 영역·캡션 경계로 저장",
       model_region_unverified: "모델이 추정한 경계 · 확인 필요",
       full_page_fallback: "그림 경계 미확정 · 전체 페이지 보존",
     };
@@ -2382,6 +2559,39 @@ ${doc.text}`;
     return `<div class="card from-ext"><h3>출처별 GHS 유해성 정보 ${SE(data.fetched)}</h3><p class="note2">${esc(data.note || "PubChem이 제공하는 출처별 주석입니다. EU의 금지·허가·제한 여부를 판정하는 정보와 구분합니다.")}</p>${(data.annotations || []).map((a) => `<details><summary>${esc(a.name)} · ${esc(a.source)}</summary><p class="wrap">${esc(a.text)}</p>${a.source_url ? `<a href="${esc(a.source_url)}">원출처</a>` : ""}${a.license_url ? ` · <a href="${esc(a.license_url)}">이용조건</a>` : ""}</details>`).join("") || `<p>${esc(data.reason || data.status)}</p>`}</div>`;
   }
 
+  // 규제의 적용 조건과 예외를 숨기지 않고, 출처가 고정된 법령 참고자료로 표시합니다.
+  function euRegulatoryCard(data) {
+    if (!data)
+      return `<p class="note2">외부 DB를 조회하면 EU 공식 법령의 CAS 일치 항목을 확인할 수 있습니다.</p>`;
+    const names = {
+      reach_annex_xiv: "REACH 허가 대상 · Annex XIV",
+      reach_annex_xvii: "REACH 제한 조건 · Annex XVII",
+      clp_annex_vi: "CLP 조화 분류 · Annex VI",
+    };
+    const entry = (r) =>
+      `<details><summary>${esc(r.id)} · ${esc(r.fields?.chemical_name || r.fields?.substance || r.fields?.designation_and_identifiers || "법령 항목")}</summary><p class="wrap" style="white-space:pre-wrap">${esc(r.full_entry_text || "")}</p>${r.context_note ? `<p class="note2">${esc(r.context_note)}</p>` : ""}${Object.keys(r.notes_definitions || {}).length ? `<p class="wrap" style="white-space:pre-wrap">${esc(JSON.stringify(r.notes_definitions, null, 2))}</p>` : ""}${r.referenced_derogations || r.referenced_appendices ? `<details><summary>참조된 예외·부록</summary><p class="wrap" style="white-space:pre-wrap">${esc(JSON.stringify({ exceptions: r.referenced_derogations, appendices: r.referenced_appendices }, null, 2))}</p></details>` : ""}<a href="${esc(r.source_url)}" target="_blank" rel="noopener noreferrer">공식 원문</a></details>`;
+    return `<p class="note2">CAS가 명시적으로 일치하는 공식 법령 참고자료입니다. 물질의 형태·함량·용도·예외·시행일에 따른 적용 여부는 별도 확인이 필요합니다. 일치 항목 없음은 비규제를 뜻하지 않습니다.</p>${Object.entries(
+      data.lists || {},
+    )
+      .map(
+        ([key, list]) =>
+          `<h4>${esc(names[key] || list.provider)}</h4><p class="src">통합본 기준 ${esc(list.consolidation_date)} · ${esc(list.snapshot_version)} · <a href="${esc(list.source_url)}">원문</a></p>${list.records?.length ? list.records.map(entry).join("") : `<p class="note2">${esc(list.reason || list.status)}</p>`}`,
+      )
+      .join(
+        "",
+      )}<h4>SVHC 후보목록</h4><p class="note2">${esc(data.candidate_list?.reason || "별도 확인 필요")}${data.candidate_list?.source_url ? ` <a href="${esc(data.candidate_list.source_url)}">공식 Candidate List</a>` : ""}</p><p class="src">${esc(data.attribution)} · <a href="${esc(data.license_url)}">이용조건</a> · 내려받은 법령 기준이며 실시간 법적 판정이 아닙니다.</p>`;
+  }
+
+  function generalRegulatoryCard(d, x) {
+    if (!isMP(x)) return "";
+    return (d.external_snapshot?.general_regulatory_sources || [])
+      .map(
+        (r) =>
+          `<div class="card from-ext"><h3>미세플라스틱 관련 EU 일반 조항</h3><p class="note2">${esc(r.reason)} 적용 여부: 미판정.</p><details><summary>${esc(r.query)} · 정의·조건·예외 전체</summary><p class="wrap" style="white-space:pre-wrap">${esc(r.rule?.full_entry_text || JSON.stringify(r.rule || {}, null, 2))}</p></details><a href="${esc(r.source_url)}">공식 원문</a></div>`,
+      )
+      .join("");
+  }
+
   /* 미세플라스틱 정보 카드 (02번 탭, 12.20) */
   function mpCard(x) {
     if (!isMP(x)) return "";
@@ -2420,10 +2630,11 @@ ${doc.text}`;
       legend() +
       ((d.toxicants || [])
         .map((x, i) => {
-          const ci = casInfo(x),
+          const ci = casInfo(x, d),
             cas = ci.cas,
-            e = S.enrich[cas] || null,
-            kr = krOf(cas);
+            e = externalMap("enrich", d)[cas] || null,
+            krReference = domesticReferenceFor(cas, d),
+            kr = krReference?.record;
           const paper = kv([
             [
               "물질명",
@@ -2431,7 +2642,7 @@ ${doc.text}`;
             ],
             ["물질 분류", catCell(x, i)],
             ["세부 유형", t(x.subtype)],
-            ["CAS", casCell(ci)],
+            ["CAS", casCell(ci, d)],
             ["분자식", t(x.formula) + srcTag(x.formula_source)],
             ["분자량", t(x.mw)],
             ["입자 크기", t(x.particle_size)],
@@ -2467,30 +2678,15 @@ ${doc.text}`;
           const krh = !kr
             ? `<p class="note">목록 불러오는 중</p>`
             : kr.none
-              ? `<p class="note">국내 목록(${esc(S.krDate)})에서 이 CAS를 찾지 못했습니다. 규제 없음이나 안전을 의미하지 않습니다.</p>`
-              : `<div class="scroll"><table class="stack krt"><thead><tr><th>규제분류</th><th>대상 물질</th><th>규제 내용</th><th>근거 고시</th><th>고시일</th></tr></thead><tbody>${kr.types.map((r) => `<tr><td>${esc(r[0])}</td><td class="pl">${esc(r[1])}</td><td class="pl">${esc(r[2])}</td><td>${esc(r[3])}</td><td class="num">${esc(/^\d{8}$/.test(r[4]) ? r[4].replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3") : r[4])}</td></tr>`).join("")}</tbody></table></div><p class="src">화학물질 정보 조회 서비스(공공데이터포털) · 기준일 ${esc(S.krDate)}${kr.kor ? " · " + esc(kr.kor) : ""}</p>`;
-          const eu =
-            !e || e.status !== "ok" || (!e.eu_flags && !e.eu_clp)
-              ? `<p class="note">현재 ECHA 규제 API는 연결되어 있지 않습니다. 기존에 가져온 데이터가 있을 때만 표시합니다.</p>`
-              : `<div class="figs">${Object.entries(e.eu_flags || {})
-                  .map(
-                    ([k, v]) =>
-                      `<span style="${v ? "border-color:var(--coral);color:var(--coral)" : "opacity:.6"}">${v ? "✔ " : "– "}${esc(k)}</span>`,
-                  )
-                  .join("")}</div>${Object.entries(e.eu_clp || {})
-                  .map(
-                    ([k, v]) =>
-                      `<h3 style="font-size:14px;margin:8px 0 4px">${esc(k)}</h3><ul style="margin:0;padding-left:18px;font-size:14px">${v.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>`,
-                  )
-                  .join(
-                    "",
-                  )}<p class="src">PubChem 경유 ECHA · 조회일 ${esc(e.fetched)}</p>`;
+              ? `<p class="note">국내 목록(${esc(krReference?.basis_date || "미기록")})에서 이 CAS를 찾지 못했습니다. 규제 없음이나 안전을 의미하지 않습니다.</p>`
+              : `<div class="scroll"><table class="stack krt"><thead><tr><th>규제분류</th><th>대상 물질</th><th>규제 내용</th><th>근거 고시</th><th>고시일</th></tr></thead><tbody>${kr.types.map((r) => `<tr><td>${esc(r[0])}</td><td class="pl">${esc(r[1])}</td><td class="pl">${esc(r[2])}</td><td>${esc(r[3])}</td><td class="num">${esc(/^\d{8}$/.test(r[4]) ? r[4].replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3") : r[4])}</td></tr>`).join("")}</tbody></table></div><p class="src">기존 국내 배포 목록 ${esc(krReference?.source)} · 기준일 ${esc(krReference?.basis_date || "미기록")}${kr.kor ? " · " + esc(kr.kor) : ""}</p>`;
+          const eu = euRegulatoryCard(e?.eu_regulatory);
           const ev = evFor(d, "toxicant", x.id);
           return `<div class="card"><h3>${esc(x.id)} · ${t(x.name)}</h3><div class="cols"><div class="card from-paper"><h3 style="font-size:15px">논문에서 추출 ${SB}</h3>${paper}</div><div class="card from-ext"><h3 style="font-size:15px">물질 정보 (PubChem) ${SE(e?.fetched)}</h3>${db}</div></div>
-    ${mpCard(x)}
-    <div class="card from-ext" style="margin-top:12px"><h3>국내 규제정보 ${SE(e?.keco?.fetched)}</h3>${kecoCard(e?.keco)}<details><summary>기존 국내 목록 기준 (${esc(S.krDate)})</summary>${krh}</details></div>
+    ${mpCard(x)}${generalRegulatoryCard(d, x)}
+    <div class="card from-ext" style="margin-top:12px"><h3>국내 규제정보 ${SE(e?.keco?.fetched)}</h3>${kecoCard(e?.keco)}${krReference ? `<details><summary>기존 국내 목록 기준일 ${esc(krReference.basis_date || "미기록")}</summary><p class="note2">${esc(krReference.source)}의 별도 참조자료입니다. KECO 실시간 조회와 구분합니다.${krReference.mode === "legacy_reference" ? " 구버전 논문에는 현재 브라우저의 기존 목록을 표시합니다." : " 이 논문의 외부 조회 시점에 보관한 사본입니다."}</p>${krh}</details>` : ""}</div>
     <div class="card from-ext" style="margin-top:12px"><h3>유럽 규제정보 ${SE(e?.fetched)}</h3>${eu}</div>
-    <div class="card msds from-ext" style="margin-top:12px"><h3>국내 물질안전보건자료 (KOSHA MSDS) ${SE(S.kosha[cas]?.fetched)}</h3>${koshaCard(cas, ci)}</div>
+    <div class="card msds from-ext" style="margin-top:12px"><h3>국내 물질안전보건자료 (KOSHA MSDS) ${SE(externalMap("kosha", d)[cas]?.fetched)}</h3>${koshaCard(cas, ci, d)}</div>
     ${ghsCard(e?.ghs)}${vendorCard(x, cas, e)}
     ${ev.length ? `<details style="margin-top:10px"><summary>근거 ${ev.length}건</summary>${ev.map(evRow).join("")}</details>` : ""}</div>`;
         })
@@ -2506,8 +2702,8 @@ ${doc.text}`;
       : typeof v === "number"
         ? v.toLocaleString()
         : esc(v);
-  function photoFig(name) {
-    const s = S.species[nameKey(name)],
+  function photoFig(name, d) {
+    const s = externalMap("species", d)[nameKey(name)],
       ph = s && s.photo;
     if (!ph || !figUrl(ph))
       return `<figure class="photo"><div class="empty" style="padding:14px;font-size:13px">${s ? "재사용 가능한 사진을 찾지 못했습니다." : "생물종 보완 후 사진이 표시됩니다."}</div></figure>`;
@@ -2526,18 +2722,44 @@ ${doc.text}`;
   <details><summary class="src">최근 10년 세계 합계</summary><p class="src wrap">어획: ${ser(f.capture) || "없음"}<br>양식: ${ser(f.aquaculture) || "없음"}</p></details>
   <p class="src wrap">FAO ASFIS ${esc(f.asfis_code)} (${esc(f.asfis_name)}${f.asfis_en ? ", " + esc(f.asfis_en) : ""}) · 학명 매칭: ${esc(f.match)} · ${esc(f.source)} · 단위 ${esc(f.production_unit)}</p>${f.note ? `<p class="note2">${esc(f.note)}</p>` : ""}<p class="src">공식 원본 스냅샷 ${esc(f.production_version || "")} · ${esc(f.license || "")} ${f.url ? `· <a href="${esc(f.url)}">원자료</a>` : ""}</p>`;
   }
+  // 본표·어법표·CSV 예비자료의 출처를 구분합니다.
+  function kosisSource(k, record) {
+    if (record?.TBL_ID === "DT_1EW0005") return k.method_table_url || "";
+    return k.source_url || k.table_url || "";
+  }
   function kosisTable(k) {
-    if (k?.observations?.length)
-      return `<div class="scroll"><table><thead><tr><th>통계표·항목</th><th>분류</th><th>시점</th><th>원자료 값</th><th>단위</th></tr></thead><tbody>${k.observations
-        .map(
-          (r) =>
-            `<tr><td>${esc(r.TBL_NM)} · ${esc(r.ITM_NM)}</td><td>${esc(
-              Array.from({ length: 8 }, (_, i) => r[`C${i + 1}_NM`])
-                .filter(Boolean)
-                .join(" / "),
-            )}</td><td>${esc(r.PRD_DE)}</td><td>${esc(r.DT)}</td><td>${esc(r.UNIT_NM)}</td></tr>`,
-        )
-        .join("")}</tbody></table></div><p class="note2">${esc(k.note)}</p>`;
+    if (k?.observations?.length) {
+      const table = (observations) =>
+        `<div class="scroll"><table><thead><tr><th>통계표·항목</th><th>집계 분류</th><th>시점</th><th>원자료 값</th><th>단위</th></tr></thead><tbody>${observations
+          .map(
+            (r) =>
+              `<tr><td>${esc(r.TBL_NM)} · ${esc(r.ITM_NM)}</td><td>${esc(
+                Array.from({ length: 8 }, (_, i) => r[`C${i + 1}_NM`])
+                  .filter(Boolean)
+                  .join(" / "),
+              )}</td><td>${esc(r.PRD_DE)}</td><td>${esc(r.DT)}</td><td>${esc(r.UNIT_NM)}</td></tr>`,
+          )
+          .join("")}</tbody></table></div>`;
+      const status = (value) =>
+        ({
+          ok: "조회 성공",
+          notfound: "자료 없음",
+          error: "조회 실패",
+          ambiguous: "분류 확인 필요",
+          not_configured: "미설정",
+        })[value] ||
+        value ||
+        "미기록";
+      const provenance =
+        k.source_mode === "official_csv_snapshot"
+          ? `공식 CSV 예비자료 · ${esc(k.snapshot_year)}년 · 파일 생성일 ${esc(k.snapshot_generated || "미기록")} · 다운로드일 ${esc(k.snapshot_downloaded || "미기록")} · 실시간 조회 상태: ${esc(status(k.live_status))} (${esc(k.live_reason || "")})${k.source_url ? ` · <a href="${esc(k.source_url)}">CSV 원본 목록</a>` : ""}`
+          : `공식 API 조회 · 조회일 ${esc(k.fetched || "미기록")} · 상태 ${esc(status(k.status))}`;
+      const methods =
+        k.method_status || k.method_observations?.length
+          ? `<details><summary>내수면 어로·양식 세부자료 (위 총계와 중복 합산하지 않음)</summary><p class="${k.method_partial ? "note2" : "src"}">어법 조회 상태: ${esc(status(k.method_status))}${k.method_partial ? " · 일부 요청 실패: 표시된 자료만으로 전체 어법을 판단하지 마세요." : ""}${k.method_table_url ? ` · <a href="${esc(k.method_table_url)}">어법별 통계표</a>` : ""}</p>${k.method_observations?.length ? table(k.method_observations) : `<p class="note2">어법 자료를 확인하지 못했습니다. 0톤을 의미하지 않습니다.</p>`}<p class="note2">${esc(k.method_note || "어법별 수치를 위 총계와 합산하지 않습니다.")}</p></details>`
+          : "";
+      return `${k.scope === "statistical_variety_group" ? `<p><b>통계 품종군: ${esc(k.group_label)} · 개별 종 생산량과 구분</b></p><p class="note2">${esc(k.group_note)}</p>` : ""}<p class="src">${provenance}${k.table_url ? ` · <a href="${esc(k.table_url)}">KOSIS 기본 통계표</a>` : ""}</p>${table(k.observations)}${methods}<p class="note2">${esc(k.note)}</p>${k.unit_basis ? `<p class="src">${esc(k.unit_basis)}</p>` : ""}${k.missing_series?.length ? `<p class="note2">자료 미제공: ${k.missing_series.map((r) => esc(r.label) + " (어업 코드 " + esc(r.fishery_code) + ")").join(", ")} · 0톤 아님</p>` : ""}`;
+    }
     if (k?.catalogue?.tables?.length && !k.rows)
       return `<p class="note2">${esc(k.reason || k.note)}</p><ul>${k.catalogue.tables.map((t) => `<li><a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">${esc(t.title)}</a></li>`).join("")}</ul><p class="src">어업생산동향조사 원본 통계표 연결 · 종별 수치 자동 대응은 미확정</p>`;
     if (!k || !k.rows)
@@ -2548,8 +2770,8 @@ ${doc.text}`;
     return `<div class="scroll"><table class="stack mini"><thead><tr><th>어업 · 품종</th>${yrs.map((y) => `<th>${y} (톤)</th>`).join("")}</tr></thead><tbody>${k.rows.map((r) => `<tr><td>${esc(r.fishery)} · ${esc(r.item)}</td>${yrs.map((y) => `<td class="num">${nf((r.series.find((s) => s.year === y) || {}).t)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
   <p class="src wrap">${esc(k.source)} · 대응 수준: ${esc(k.level)}${k.note ? " · " + esc(k.note) : ""} · <a href="${esc(k.url)}">KOSIS 통계표</a></p>`;
   }
-  function speciesCard(name) {
-    const s = S.species[nameKey(name)];
+  function speciesCard(name, d) {
+    const s = externalMap("species", d)[nameKey(name)];
     if (!s)
       return `<div class="card from-ext"><h3>생물종 정보 ${SE()}</h3><p class="note"><i>${esc(name)}</i>의 외부 정보는 위의 ‘외부 DB 조회’ 버튼으로 확인할 수 있습니다. 논문에 보고된 실험조건과는 별도 자료입니다.</p></div>`;
     const w = s.worms || {},
@@ -2720,8 +2942,8 @@ ${doc.text}`;
       ["실험 개체 수", t(o.sample_size)],
       ["분석 조직", t(o.tissues)],
     ],
-  )}</div>${photoFig(o.scientific_name)}</div></div>
-  ${speciesCard(o.scientific_name)}
+  )}</div>${photoFig(o.scientific_name, d)}</div></div>
+  ${speciesCard(o.scientific_name, d)}
   ${[...evFor(d, "group", g.id), ...evFor(d, "organism", o.id)].length ? `<details class="card"><summary>근거</summary>${[...evFor(d, "group", g.id), ...evFor(d, "organism", o.id)].map(evRow).join("")}</details>` : ""}`;
   }
   const filtHead = (f, n, extra) =>
@@ -2865,7 +3087,7 @@ ${doc.text}`;
       : `<p class="note">인용 연구 레코드가 없습니다.</p>`
   }</div>
   <p class="grouph">생물종 정보 · ${orgs.length}종</p>
-  ${orgs.map((n) => `<details class="card"><summary>${sci(n)} ${S.species[nameKey(n)] ? `<span class="tag e">외부 DB 있음</span>` : `<span class="tag">외부 DB 없음</span>`}</summary><div class="orgrow" style="margin-top:10px"><div>${speciesCard(n)}</div>${photoFig(n)}</div></details>`).join("") || `<p class="note">생물종이 없습니다.</p>`}`;
+  ${orgs.map((n) => `<details class="card"><summary>${sci(n)} ${externalMap("species", d)[nameKey(n)] ? `<span class="tag e">외부 DB 있음</span>` : `<span class="tag">외부 DB 없음</span>`}</summary><div class="orgrow" style="margin-top:10px"><div>${speciesCard(n, d)}</div>${photoFig(n, d)}</div></details>`).join("") || `<p class="note">생물종이 없습니다.</p>`}`;
   }
   function tabResRev(d, rows) {
     const f = S.filt,
@@ -2931,7 +3153,7 @@ ${doc.text}`;
       r.source_text,
     ]);
     const db = (d.toxicants || [])
-      .map((x) => S.enrich[casInfo(x).cas])
+      .map((x) => externalMap("enrich", d)[casInfo(x, d).cas])
       .filter(Boolean)
       .map((e) => [
         "toxicant " + e.cas,
@@ -2943,7 +3165,7 @@ ${doc.text}`;
         "CID " + (e.cid || "-"),
       ]);
     const sp = [...new Set((d.organisms || []).map((o) => o.scientific_name))]
-      .map((n) => S.species[nameKey(n)])
+      .map((n) => externalMap("species", d)[nameKey(n)])
       .filter(Boolean)
       .map((s) => [
         "organism " + s.scientific_name_reported,
@@ -2977,8 +3199,8 @@ ${doc.text}`;
       : v && typeof v === "object"
         ? JSON.stringify(v)
         : (v ?? "");
-  const koshaCols = (cas) => {
-    const k = S.kosha[cas];
+  const koshaCols = (cas, d) => {
+    const k = externalMap("kosha", d)[cas];
     if (!k || k.status !== "ok")
       return [
         k ? (k.status === "notfound" ? "KOSHA 미등록" : "조회 오류") : "",
@@ -3004,8 +3226,8 @@ ${doc.text}`;
       k.fetched,
     ];
   };
-  const spCols = (n) => {
-    const s = S.species[nameKey(n)];
+  const spCols = (n, d) => {
+    const s = externalMap("species", d)[nameKey(n)];
     if (!s) return Array(22).fill("");
     const w = s.worms || {},
       fb = s.fishbase || {},
@@ -3283,6 +3505,10 @@ ${doc.text}`;
           "primary_available",
           "verification_status",
           ...FishStatistics.exportColumns,
+          "extraction_task",
+          "extraction_prompt_version",
+          "extracted_at",
+          "graph_reading_requested",
         ],
       ],
       "Integrated analysis": [
@@ -3450,9 +3676,9 @@ ${doc.text}`;
         m.failed_sections ? m.failed_sections.length : "",
       ]);
       for (const x of d.toxicants || []) {
-        const ci = casInfo(x),
-          e = S.enrich[ci.cas] || {},
-          kr = krOf(ci.cas);
+        const ci = casInfo(x, d),
+          e = externalMap("enrich", d)[ci.cas] || {},
+          kr = hasExternalSnapshot(d) ? null : krOf(ci.cas);
         const tc = toxCat(x),
           vd = Array.isArray(e.vendors)
             ? {
@@ -3511,16 +3737,30 @@ ${doc.text}`;
           e.inchikey,
           e.chebi,
           e.fetched,
-          kr
-            ? kr.none
-              ? "목록에서 찾지 못함 (규제 없음 아님)"
-              : kr.types
-                  .map(
-                    (r) => `${r[0]}${r[1] ? "(" + r[1] + ")" : ""} [${r[3]}]`,
-                  )
-                  .join("; ")
-            : "",
-          S.krDate,
+          hasExternalSnapshot(d)
+            ? e.keco
+              ? J({
+                  provider: "KECO",
+                  status: e.keco.status,
+                  reason: e.keco.reason,
+                  records: e.keco.records,
+                  source_url: e.keco.source_url,
+                })
+              : ""
+            : kr
+              ? kr.none
+                ? "목록에서 찾지 못함 (규제 없음 아님)"
+                : kr.types
+                    .map(
+                      (r) => `${r[0]}${r[1] ? "(" + r[1] + ")" : ""} [${r[3]}]`,
+                    )
+                    .join("; ")
+              : "",
+          hasExternalSnapshot(d)
+            ? e.keco?.fetched
+              ? "조회일 " + e.keco.fetched
+              : ""
+            : S.krDate,
           Object.entries(e.eu_flags || {})
             .filter(([, v]) => v)
             .map(([k]) => k)
@@ -3528,8 +3768,12 @@ ${doc.text}`;
           Object.entries(e.eu_clp || {})
             .map(([k, v]) => k + ": " + v.join(" / "))
             .join(" | "),
-          e.eu_flags || e.eu_clp ? "가져온 ECHA 정보" : "미연동",
-          ...koshaCols(ci.cas),
+          e.eu_regulatory
+            ? "공식 법령 참조 · EU regulations 시트"
+            : e.eu_flags || e.eu_clp
+              ? "가져온 ECHA 정보"
+              : "미조회",
+          ...koshaCols(ci.cas, d),
           vd
             ? vd.list
                 .map(
@@ -3598,7 +3842,7 @@ ${doc.text}`;
           o.body_weight,
           o.sample_size,
           J(o.tissues),
-          ...spCols(o.scientific_name),
+          ...spCols(o.scientific_name, d),
         ]);
       for (const g of d.groups || [])
         T.Exposure.push([
@@ -3683,6 +3927,10 @@ ${doc.text}`;
             : "",
           r.verification_status || "미검증",
           ...FishStatistics.exportValues(r),
+          r.extraction_task || "",
+          r.extraction_prompt_version || "",
+          r.extracted_at || "",
+          r.graph_reading_requested ?? "",
         ]);
       for (const a of d.analyses || [])
         T["Integrated analysis"].push([
@@ -3804,7 +4052,7 @@ ${doc.text}`;
       for (const n of [
         ...new Set((d.organisms || []).map((o) => o.scientific_name)),
       ]) {
-        const sp = S.species[nameKey(n)];
+        const sp = externalMap("species", d)[nameKey(n)];
         if (sp)
           T.Evidence.push([
             p.id,
@@ -3829,8 +4077,8 @@ ${doc.text}`;
           e.text,
         ]);
       for (const x of d.toxicants || []) {
-        const ci = casInfo(x),
-          e = S.enrich[ci.cas];
+        const ci = casInfo(x, d),
+          e = externalMap("enrich", d)[ci.cas];
         if (ci.m)
           T.Evidence.push([
             p.id,
@@ -3853,7 +4101,7 @@ ${doc.text}`;
             "PubChem (" + e.fetched + ")",
             "CID " + (e.cid || "-"),
           ]);
-        const k = S.kosha[ci.cas];
+        const k = externalMap("kosha", d)[ci.cas];
         if (k && k.status === "ok")
           T.Evidence.push([
             p.id,
@@ -3892,6 +4140,211 @@ ${doc.text}`;
           J(lookup),
         ]);
       }
+    // 과거 국내 배포 목록은 KECO 조회와 합치지 않고 별도 시트에 출처·기준일·조건을 보존합니다.
+    T["KR reference"] = [
+      [
+        "paper_id",
+        "toxicant_id",
+        "CAS",
+        "cas_source",
+        "basis_date",
+        "source",
+        "source_mode",
+        "status",
+        "name_kor",
+        "name_eng",
+        "classification",
+        "target_substance",
+        "conditions",
+        "notice",
+        "notice_date",
+        "note",
+        "record_json",
+      ],
+    ];
+    for (const { p, d } of all) {
+      for (const toxicant of d.toxicants || []) {
+        const ci = casInfo(toxicant, d);
+        const reference = domesticReferenceFor(ci.cas, d);
+        if (!reference) continue;
+        const record = reference.record;
+        const entries =
+          !record.none && Array.isArray(record.types) && record.types.length
+            ? record.types
+            : [null];
+        for (const entry of entries) {
+          T["KR reference"].push([
+            p.id,
+            toxicant.id,
+            ci.cas,
+            CASLABEL[ci.src] || "",
+            reference.basis_date,
+            reference.source,
+            reference.mode,
+            record.none ? "notfound" : "ok",
+            record.kor || "",
+            record.eng || "",
+            entry?.[0] || "",
+            entry?.[1] || "",
+            entry?.[2] || "",
+            entry?.[3] || "",
+            entry?.[4] || "",
+            record.none
+              ? "이 기준일 목록에서 미일치; 미규제·안전을 의미하지 않음"
+              : "기존 국내 배포 목록 참고자료; KECO 실시간 조회와 구분",
+            J(record),
+          ]);
+        }
+      }
+    }
+    T["KOSIS groups"] = [
+      [
+        "paper_id",
+        "organism_id",
+        "scientific_name_reported",
+        "scope",
+        "group_note",
+        "source_mode",
+        "live_status",
+        "table_id",
+        "year",
+        "fishery",
+        "variety_group",
+        "fishing_method",
+        "value_raw",
+        "tonnes",
+        "unit",
+        "source_url",
+        "record_json",
+        "aggregation_role",
+        "aggregation_note",
+        "status",
+        "method_status",
+        "method_partial",
+        "snapshot_year",
+        "snapshot_generated",
+        "snapshot_downloaded",
+        "live_reason",
+        "fetched",
+        "mapping_reviewed",
+        "mapping_sources",
+      ],
+    ];
+    for (const { p, d } of all)
+      for (const organism of d.organisms || []) {
+        const k = externalMap("species", d)[nameKey(organism.scientific_name)]
+          ?.kosis;
+        if (k?.scope !== "statistical_variety_group") continue;
+        const records = [
+          ...(k.observations || []),
+          ...(k.method_observations || []),
+        ];
+        for (const record of records.length ? records : [null])
+          T["KOSIS groups"].push([
+            p.id,
+            organism.id,
+            organism.scientific_name,
+            k.scope,
+            k.group_note,
+            k.source_mode,
+            k.live_status,
+            record?.TBL_ID || "",
+            record?.PRD_DE || "",
+            record?.C1_NM || "",
+            record?.C2_NM || k.group_label || "",
+            record?.TBL_ID === "DT_1EW0005" ? record.C3_NM : "",
+            record?.DT ?? "",
+            record?.numeric_tonnes ?? "",
+            record?.UNIT_NM || "",
+            kosisSource(k, record),
+            J(record),
+            !record
+              ? "status_only"
+              : record.TBL_ID === "DT_1EW0005"
+                ? "method_detail"
+                : "fishery_variety_total",
+            "품종군 집계: 본표 총계와 어법 세부자료를 합산하지 않음",
+            record?.TBL_ID === "DT_1EW0005" ? k.method_status : k.status,
+            k.method_status || "",
+            k.method_partial ?? "",
+            k.snapshot_year || "",
+            k.snapshot_generated || "",
+            k.snapshot_downloaded || "",
+            k.live_reason || "",
+            k.fetched || "",
+            k.mapping_reviewed || "",
+            J(k.mapping_sources || []),
+          ]);
+      }
+    // 조건 본문은 EU 규제 전용 시트로 내보내며, 긴 원문은 JSON에 온전히 남습니다.
+    T["EU regulations"] = [
+      [
+        "paper_id",
+        "toxicant_id",
+        "CAS",
+        "provider",
+        "entry",
+        "status",
+        "consolidation_date",
+        "source_url",
+        "conditions_and_classification",
+        "details_json",
+        "requires_manual_review",
+      ],
+    ];
+    for (const { p, d } of all) {
+      for (const toxicant of d.toxicants || []) {
+        const cas = casInfo(toxicant, d).cas;
+        const regulatory = externalMap("enrich", d)[cas]?.eu_regulatory;
+        for (const item of Object.values(regulatory?.lists || {})) {
+          for (const record of item.records?.length ? item.records : [null]) {
+            T["EU regulations"].push([
+              p.id,
+              toxicant.id,
+              cas,
+              item.provider,
+              record?.id || "",
+              item.status,
+              item.consolidation_date,
+              item.source_url,
+              record?.full_entry_text || item.reason,
+              J(record || item),
+              true,
+            ]);
+          }
+        }
+        if (regulatory?.candidate_list) {
+          const c = regulatory.candidate_list;
+          T["EU regulations"].push([
+            p.id,
+            toxicant.id,
+            cas,
+            c.provider,
+            "",
+            c.status,
+            "",
+            c.source_url,
+            c.reason,
+            J(c),
+            true,
+          ]);
+        }
+      }
+      for (const r of d.external_snapshot?.general_regulatory_sources || [])
+        T["EU regulations"].push([
+          p.id,
+          "",
+          "",
+          r.provider,
+          r.query,
+          r.status,
+          r.snapshot_version || "",
+          r.source_url,
+          r.rule?.full_entry_text || r.reason,
+          J(r),
+          true,
+        ]);
+    }
     T["API calls"] = [
       [
         "paper_id",
@@ -3915,8 +4368,8 @@ ${doc.text}`;
         T["API calls"].push([
           p.id,
           d.meta?.file_sha256,
-          d.meta?.prompt_version,
-          d.meta?.context_mode,
+          call.prompt_version || d.meta?.prompt_version,
+          call.context_mode || d.meta?.context_mode,
           d.meta?.status,
           call.model,
           call.response_id,
@@ -4053,6 +4506,7 @@ ${doc.text}`;
         { toxicants: d.toxicants || [], organisms: d.organisms || [] },
         signal,
       );
+      result.domestic_reference = captureDomesticReference(d, result);
       const o = localLoad();
       for (const key of ["enrich", "species", "casmap", "kosha"])
         o[key] = { ...(o[key] || {}), ...(result[key] || {}) };

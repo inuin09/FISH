@@ -299,7 +299,11 @@ test("external matching ignores inferred CAS and caches provider provenance", as
   );
   assert.equal(seen.filter((url) => url.includes("marinespecies")).length, 1);
   assert.equal(second.lookups[0].cache_hit, true);
-  assert.equal(result.enrich["7439-92-1"].eu_status, "not_integrated");
+  assert.equal(result.enrich["7439-92-1"].eu_status, "ok");
+  const eu = result.enrich["7439-92-1"].eu_regulatory;
+  assert.equal(eu.is_regulatory_decision, false);
+  assert.ok(eu.lists.clp_annex_vi.records.length >= 2);
+  assert.equal(eu.candidate_list.status, "manual_check_required");
 });
 
 test("external ambiguity and provider failure are distinct from missing entries", async () => {

@@ -16,6 +16,7 @@ const BODY_LIMIT = 26 * 1024 * 1024;
 const PUBLIC_FILES = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
+  ["/extraction.js", ["extraction.js", "text/javascript; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/statistics.js", ["statistics.js", "text/javascript; charset=utf-8"]],
   ["/figures.js", ["figures.js", "text/javascript; charset=utf-8"]],
@@ -292,6 +293,9 @@ export function createDashboardServer({
             perIpRequestsPerMinute: config.perIpRequestsPerMinute,
           },
           model: config.model,
+          buildCommit: /^[a-f0-9]{40}$/i.test(env.RENDER_GIT_COMMIT || "")
+            ? env.RENDER_GIT_COMMIT
+            : "local",
           maxImages: MAX_IMAGES,
           maxPromptChars: MAX_PROMPT_CHARS,
           maxOutputTokens: config.maxOutputTokens,
@@ -300,6 +304,7 @@ export function createDashboardServer({
             "WoRMS exact name",
             "GBIF and OBIS occurrences",
             "FishBase/SeaLifeBase and FAO official-source snapshots",
+            "EU REACH/CLP dated official law snapshots",
             "KR regulation snapshot (frontend)",
             ...domesticConfiguration(env).map(
               (entry) => `${entry.provider}: ${entry.status}`,

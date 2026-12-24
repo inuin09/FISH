@@ -6,6 +6,7 @@ import {
   usableName,
 } from "./providers-chemistry.mjs";
 import { lookupSpecies } from "./providers-biodiversity.mjs";
+import { echaLookup } from "./providers-echa.mjs";
 import {
   domesticConfiguration,
   lookupKeco,
@@ -18,7 +19,7 @@ export { validCas } from "./providers-chemistry.mjs";
 /** 외부 참고자료는 별도 맵에 반환합니다. 추출된 논문 객체를 수정하거나 서버에 저장하지 않습니다. */
 export function createEnricher(
   fetchImpl,
-  { env = {}, spacingMs = 250, referenceLookup } = {},
+  { env = {}, spacingMs = 250, referenceLookup, euLookup = echaLookup } = {},
 ) {
   const lookup = createLookup(fetchImpl, { env, spacingMs });
   return async function enrich(input, signal = new AbortController().signal) {
@@ -45,9 +46,13 @@ export function createEnricher(
       kosha: {},
       lookups: [],
       regulatory_sources: [],
+      general_regulatory_sources: [],
       statistics_sources: [],
       providers: domesticConfiguration(env),
-      unavailable: ["ECHA legal regulation direct API"],
+      unavailable: [
+        "ECHA Candidate List automatic update",
+        "Vendor live price and stock",
+      ],
     };
     const seenChemicals = new Set(),
       seenCAS = new Set();
@@ -62,6 +67,9 @@ export function createEnricher(
       if (!result.cas || seenCAS.has(result.cas)) continue;
       seenCAS.add(result.cas);
       output.enrich[result.cas] = result.data;
+      const eu = await euLookup(result.cas, signal);
+      Object.assign(output.enrich[result.cas], eu.data);
+      output.lookups.push(...eu.lookups);
       if (result.data.status === "ok" && result.data.cid) {
         const annotation = await lookupChemicalAnnotations(
           result.data.cid,
@@ -77,6 +85,26 @@ export function createEnricher(
       const kosha = await lookupKosha(result.cas, lookup, env, signal);
       output.lookups.push(...kosha.lookups);
       output.kosha[result.cas] = kosha.data;
+    }
+    // 입자 형태·용도에 따라 적용 범위가 달라지는 조항은 특정 물질 규제 판정과 분리합니다.
+    if (
+      toxicants.some((item) =>
+        /microplastic|nanoplastic|미세.*플라스틱|나노.*플라스틱/i.test(
+          [
+            item.name,
+            item.category,
+            item.subcategory,
+            item.subtype,
+            item.particle_size,
+          ].join(" "),
+        ),
+      )
+    ) {
+      const rule = await euLookup.generalRule?.(78, signal);
+      if (rule) {
+        output.general_regulatory_sources.push(rule);
+        output.lookups.push(rule);
+      }
     }
     const seenNames = new Set();
     if (organisms.length) {
@@ -111,7 +139,13 @@ export function createEnricher(
       output.lookups.push(...result.lookups);
       output.species[key].kosis.catalogue = output.statistics_sources[0];
       if (referenceLookup) {
-        const reference = await referenceLookup(name, signal);
+        // 구학명은 WoRMS가 확인한 유효명에 한해서만 공식 참조자료와 다시 대조합니다.
+        const reference = await referenceLookup(name, signal, {
+          acceptedName: result.data.accepted_scientific_name,
+          acceptedNameEvidence: result.lookups.find(
+            (record) => record.provider === "WoRMS",
+          ),
+        });
         Object.assign(output.species[key], reference.data || {});
         output.species[key].sources = [
           ...new Set([
