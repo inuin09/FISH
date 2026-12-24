@@ -1,6 +1,6 @@
 /* 원문·추출값의 의심 지점을 기록합니다. 원문 오류를 추정해 고치거나 원본 값을 덮지 않습니다. */
 (() => {
-  const version = "2026-12-24.1";
+  const version = "2026-12-24.2";
   const string = (value) => String(value ?? "");
   const oneLine = (value) => string(value).replace(/\s+/g, " ").trim();
   const list = (value) => (Array.isArray(value) ? value : []);
@@ -113,20 +113,43 @@
       ).values(),
     ];
   }
+  function bibliographyStart(raw, nextPage = "") {
+    const standalone =
+      /(?:^|\n)\s*(?:References|Bibliography)\s*(?:\n|$)/im.exec(raw);
+    let boundary = standalone?.index ?? null;
+    // 2단 조판은 다른 단의 본문 문장 뒤에 참고문헌 제목을 붙일 수 있습니다.
+    // 문장 끝·제목 뒤 줄바꿈·이어지는 복수 저자/연도 서지를 모두 확인합니다.
+    // "see references" 같은 본문 언급만으로 나머지 본문을 버리지 않습니다.
+    for (const heading of raw.matchAll(
+      /[.!?][ \t]+(References|Bibliography)[ \t]*(?=\r?\n|$)/g,
+    )) {
+      const start = heading.index + heading[0].indexOf(heading[1]);
+      if (boundary !== null && start >= boundary) continue;
+      const following =
+        `${raw.slice(start + heading[1].length)}\n${nextPage}`.slice(0, 3000);
+      const entries = [
+        ...following.matchAll(
+          /\b[A-Z][A-Za-z'’−-]+,\s*(?:[A-Z]\.\s*){1,4}[^\n]{0,350}?\b(?:18|19|20)\d{2}[a-z]?\)?\./g,
+        ),
+      ];
+      if (entries.length >= 2) boundary = start;
+    }
+    return boundary;
+  }
+
   function sourcesFor(data, rows, pages) {
     const sources = [];
     let referencesReached = false;
     list(pages).forEach((page, i) => {
       if (referencesReached) return;
       const raw = string(page);
-      const references =
-        /(?:^|\n)\s*(?:References|Bibliography)\s*(?:\n|$)/im.exec(raw);
+      const references = bibliographyStart(raw, string(pages[i + 1]));
       sources.push({
         page: i + 1,
-        text: references ? raw.slice(0, references.index) : raw,
+        text: references !== null ? raw.slice(0, references) : raw,
         source: "pdf_text",
       });
-      if (references) referencesReached = true;
+      if (references !== null) referencesReached = true;
     });
     for (const item of [
       ...list(data.evidence),
@@ -458,7 +481,7 @@
         "model_reported_issues",
       ],
       limitations:
-        "일부 패턴과 저장된 근거만 검사합니다. 경고 없음은 추출 정확도 검증 완료가 아닙니다. 다중 실험·다중 물질·리뷰에는 단일 설계 충돌 규칙을 적용하지 않습니다.",
+        "일부 패턴과 저장된 근거만 검사합니다. PDF 텍스트 검사는 식별된 참고문헌 경계에서 멈추며, 2단 조판으로 뒤섞인 본문 일부는 제외될 수 있습니다. 경고 없음은 추출 정확도 검증 완료가 아닙니다. 다중 실험·다중 물질·리뷰에는 단일 설계 충돌 규칙을 적용하지 않습니다.",
       issues: uniqueIssues,
       summary: {
         total: uniqueIssues.length,

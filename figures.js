@@ -7,7 +7,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "2026-12-24.5";
+  const VERSION = "2026-12-24.6";
   const IDENTITY = [1, 0, 0, 1, 0, 0];
   const LIMITS = Object.freeze({
     panels: 16,
@@ -709,6 +709,86 @@
     return Infinity;
   }
 
+  /** 막대가 raster, 눈금·축 제목이 PDF 텍스트인 혼합 그림을 보존합니다. */
+  function embeddedImageTextRegion(layout, image, caption) {
+    const viewport = { width: layout.width, height: layout.height };
+    if (!viewport.width || !viewport.height || !layout.text_boxes?.length)
+      return null;
+    // 아래 캡션까지의 닫힌 구간만 사용합니다. 옆 캡션·본문 연결은 추정하지 않습니다.
+    if (caption.box[1] < image.box[3] + 2 / viewport.height) return null;
+    const fence = paddedBox(image.box, 48, viewport);
+    fence[3] = Math.min(fence[3], caption.box[1] - 2 / viewport.height);
+    const pool = layout.text_boxes.filter((item) =>
+      item.box.every((v, i) => (i < 2 ? v >= fence[i] : v <= fence[i])),
+    );
+    const numericTick =
+      /^[+\-−]?(?:\d+(?:[.·]\d*)?|[.·]\d+)(?:e[+\-]?\d+|%)?$/i;
+    const ticks = pool.filter(
+      (item) =>
+        numericTick.test(item.text.trim()) &&
+        item.box[2] <= image.box[0] + 2 / viewport.width &&
+        item.box[3] >= image.box[1] - 4 / viewport.height &&
+        item.box[1] <= image.box[3] + 4 / viewport.height,
+    );
+    // 짧은 본문이나 사진 옆 라벨을 축으로 오인하지 않도록 별도 y 눈금 여러 개를 요구합니다.
+    if (ticks.length < 2) return null;
+    let box = image.box.slice();
+    const selected = new Set();
+    for (let pass = 0; pass < 5; pass++) {
+      const near = paddedBox(box, 8, viewport);
+      const additions = pool.filter(
+        (item) => !selected.has(item) && intersects(item.box, near),
+      );
+      if (!additions.length) break;
+      additions.forEach((item) => selected.add(item));
+      box = unionBox([box, ...additions.map((item) => item.box)]);
+    }
+    const outside = [...selected].filter((item) =>
+      item.box.some((v, i) => (i < 2 ? v < image.box[i] : v > image.box[i])),
+    );
+    if (!outside.length) return null;
+    box = paddedBox(box, 2, viewport);
+    const ambiguous =
+      ticks.some((item) => !selected.has(item)) ||
+      box[3] >= caption.box[1] ||
+      list(layout.text_lines).some(
+        (line) => line.text.length > 65 && intersects(line.box, box),
+      ) ||
+      list(layout.captions).some(
+        (other) => other !== caption && intersects(other.box, box),
+      ) ||
+      list(layout.images).some(
+        (other) => other !== image && intersects(other.box, box),
+      );
+    if (ambiguous)
+      return {
+        box: [0, 0, 1, 1],
+        crop_status: "full_page_fallback",
+        region_method: "source_page",
+        reason:
+          "이미지 바깥의 축 눈금이 있으나 본문·다른 그림과 분리된 전체 경계를 확인하지 못해 원본 페이지를 보존했습니다.",
+        image_id: null,
+        needs_review: true,
+      };
+    return {
+      box,
+      crop_status: "pdf_graphics_region",
+      region_method: "embedded_image_text_caption",
+      reason:
+        "같은 캡션 위 이미지와 별도 PDF 텍스트의 축 눈금·제목·처리군 라벨을 제한된 인접 범위에서 함께 보존했습니다. 내용과 수치는 미검증입니다.",
+      image_id: image.id,
+      needs_review: true,
+      geometry_evidence: {
+        painted_marks: 1,
+        vector_marks: 0,
+        caption_box: caption.box.slice(),
+        graphics_box: image.box.slice(),
+        text_marks: selected.size,
+        text_outside_graphics: outside.length,
+      },
+    };
+  }
+
   /** 불확실한 모델 상자를 임의 보정하지 않고 원본 전체를 보존합니다. */
   function resolveRegion(layout, options = {}) {
     const modelBox = validBox(options.modelBox);
@@ -772,6 +852,8 @@
       return fallback(
         "다른 그림 캡션도 같은 이미지에 인접해 원본 페이지를 보존했습니다.",
       );
+    const mixed = embeddedImageTextRegion(layout, selected.image, caption);
+    if (mixed) return { ...mixed, model_box: modelBox };
     // 한 이미지 바깥에 PDF 텍스트로 놓인 축/범례가 있으면 이미지 객체만 잘라서는 빠집니다.
     // 같은 캡션에 연결된 단일 그리기 영역이 확인된 경우에만 그 텍스트까지 포함합니다.
     if (

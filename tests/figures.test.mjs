@@ -599,6 +599,86 @@ test("독립 이미지 바깥 PDF 텍스트로 그려진 축 제목도 같은 �
   );
 });
 
+// 저작권 원문을 포함하지 않는 합성 배치입니다. 별도 이미지에는 막대만 있고
+// 눈금, 회전된 여러 줄 축 제목, 처리군 이름은 PDF 텍스트 객체에 있습니다.
+const splitAxisLayout = () => ({
+  width: 600,
+  height: 800,
+  images: [image("bars", [0.2, 0.2, 0.6, 0.35])],
+  captions: [caption("Fig. 1", [0.12, 0.405, 0.7, 0.42])],
+  text_lines: [],
+  text_boxes: [
+    { text: "20", box: [0.179, 0.196, 0.192, 0.206] },
+    { text: "10", box: [0.179, 0.266, 0.192, 0.276] },
+    { text: "0", box: [0.184, 0.344, 0.192, 0.354] },
+    { text: "rate", box: [0.16, 0.23, 0.17, 0.32] },
+    { text: "per mass", box: [0.14, 0.22, 0.15, 0.33] },
+    { text: "Activity", box: [0.125, 0.23, 0.135, 0.32] },
+    { text: "Group A", box: [0.24, 0.356, 0.3, 0.366] },
+    { text: "Group B", box: [0.46, 0.356, 0.52, 0.366] },
+    { text: "Treatment", box: [0.35, 0.375, 0.45, 0.386] },
+    { text: "Fig. 1 Caption", box: [0.12, 0.405, 0.7, 0.42] },
+    { text: "Body text", box: [0.72, 0.3, 0.95, 0.31] },
+  ],
+});
+
+test("벡터 경계가 불명확해도 인접한 여러 줄 축·눈금·처리군 텍스트를 이미지와 보존한다", () => {
+  const layout = splitAxisLayout();
+  const original = JSON.stringify(layout);
+  const region = figures.resolveRegion(layout, { label: "Fig. 1" });
+  assert.equal(region.region_method, "embedded_image_text_caption");
+  assert.equal(region.crop_status, "pdf_graphics_region");
+  assert.equal(region.geometry_evidence.text_outside_graphics, 9);
+  assert.ok(region.box[0] < 0.125, "가장 바깥쪽 회전 축 제목을 보존한다");
+  assert.ok(region.box[1] < 0.196, "최상단 y 눈금을 보존한다");
+  assert.ok(region.box[3] > 0.386, "처리군 이름과 아래 축 제목을 보존한다");
+  assert.ok(region.box[3] < 0.405, "캡션은 포함하지 않는다");
+  assert.ok(region.box[2] < 0.72, "옆 단의 본문을 포함하지 않는다");
+  assert.equal(JSON.stringify(layout), original);
+});
+
+test("확장 영역에 본문이나 다른 이미지가 섞이면 잘라서 확정하지 않고 이유와 원본을 보존한다", () => {
+  for (const contamination of ["body", "image"]) {
+    const layout = splitAxisLayout();
+    if (contamination === "body") {
+      const paragraph = {
+        text: "This synthetic paragraph is ordinary body prose and must not become a graph axis or legend.",
+        box: [0.3, 0.37, 0.57, 0.38],
+      };
+      layout.text_boxes.push(paragraph);
+      layout.text_lines.push(paragraph);
+    } else {
+      layout.images.push(image("other", [0.145, 0.19, 0.17, 0.22]));
+    }
+    const region = figures.resolveRegion(layout, { label: "Fig. 1" });
+    assert.equal(region.crop_status, "full_page_fallback", contamination);
+    assert.deepEqual(plain(region.box), [0, 0, 1, 1]);
+    assert.match(region.reason, /이미지 바깥의 축 눈금/);
+    assert.equal(region.needs_review, true);
+  }
+});
+
+test("외부 y 눈금이 없으면 짧은 주변 텍스트만으로 이미지 경계를 넓히지 않는다", () => {
+  const layout = splitAxisLayout();
+  layout.text_boxes = layout.text_boxes.filter(
+    (item) => !/^\d+$/.test(item.text),
+  );
+  const region = figures.resolveRegion(layout, { label: "Fig. 1" });
+  assert.equal(region.crop_status, "pdf_image_region");
+  assert.deepEqual(plain(region.box), layout.images[0].box);
+});
+
+test("서로 떨어진 외부 눈금을 모두 포함할 수 없으면 일부만 잘라내지 않는다", () => {
+  const layout = splitAxisLayout();
+  layout.text_boxes = layout.text_boxes.filter(
+    (item) => !["rate", "per mass", "Activity"].includes(item.text),
+  );
+  layout.text_boxes.push({ text: "30", box: [0.122, 0.21, 0.132, 0.22] });
+  const region = figures.resolveRegion(layout, { label: "Fig. 1" });
+  assert.equal(region.crop_status, "full_page_fallback");
+  assert.match(region.reason, /전체 경계를 확인하지 못해/);
+});
+
 test("오차막대의 절대 끝점과 SE 길이는 구분하고 원문 정의를 내보낸다", () => {
   const raw = structure("bar", [
     { x: "2", value: 1.37, se: 0.11, error_bar_high: 1.51 },

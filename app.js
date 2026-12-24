@@ -330,6 +330,7 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     pdf: null,
     file: null,
     busy: false,
+    extractionStatus: "idle",
     ctl: null,
     filt: { cat: "", q: "" },
     tc: { cat: "", sub: "" },
@@ -660,6 +661,38 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
       );
   }
   const isWorking = () => S.busy || S.batch || S.enriching || S.mutating;
+  // 서버 연결 상태와 작업 완료 상태를 구분해, 진행 중에 준비 문구가 남지 않게 합니다.
+  function updateUploadStatus() {
+    if (!S.serviceReady) return;
+    const terminal = {
+      complete: ["추출 완료", "ready"],
+      partial: ["일부 작업 완료 · 실패 내역 확인", "error"],
+      cancelled: ["추출 중지됨", "ready"],
+      failed: ["추출 실패 · 오류 확인", "error"],
+      skipped: ["완료된 동일 PDF 건너뜀", "ready"],
+    };
+    const [text, state] =
+      S.extractionStatus === "stopping" && (S.busy || S.batch)
+        ? ["추출 중지 중…", "loading"]
+        : S.enriching
+          ? ["외부 DB 조회 중…", "loading"]
+          : S.busy || S.batch
+            ? ["추출 진행 중…", "loading"]
+            : S.mutating
+              ? ["데이터 처리 중…", "loading"]
+              : terminal[S.extractionStatus] || [
+                  S.file ? "추출 준비 완료" : "서비스 연결됨 · PDF 선택 대기",
+                  "ready",
+                ];
+    $("serviceStatus").textContent = text;
+    if ($("serviceStatus").parentElement?.dataset)
+      $("serviceStatus").parentElement.dataset.state = state;
+  }
+  function setExtractionStatus(status, message) {
+    S.extractionStatus = status;
+    if (message !== undefined) $("upmsg").textContent = message;
+    updateUploadStatus();
+  }
   function updateControls() {
     const locked = !S.storageReady || isWorking();
     for (const id of [
@@ -693,6 +726,7 @@ Boundary rules: particles < 1 µm -> Nanomaterials (plastics -> Nanoplastics); 1
     $("retryService").disabled = isWorking();
     for (const id of ["xlsx", "csv", "json"]) $(id).disabled = !S.storageReady;
     $("run").disabled = locked || !S.file || !S.serviceReady;
+    updateUploadStatus();
   }
   function beginMutation() {
     ensureStorageReady();
@@ -1419,13 +1453,22 @@ ${doc.text}`;
     const errors = progressSteps.filter((item) => item.cls === "err").length;
     const interrupted =
       !S.busy && progressSteps.some((item) => item.cls === "run");
+    const terminal = [
+      "complete",
+      "partial",
+      "cancelled",
+      "failed",
+      "skipped",
+    ].includes(S.extractionStatus);
     const summary =
-      active?.t ||
-      (interrupted
+      S.extractionStatus === "stopping" || (!S.busy && !S.batch && terminal)
         ? String($("upmsg").textContent || "처리를 마쳤습니다.")
-        : latest
-          ? `${errors ? "일부 실패" : "완료"} · ${latest.t}`
-          : queue.split("\n").at(-1));
+        : active?.t ||
+          (interrupted
+            ? String($("upmsg").textContent || "처리를 마쳤습니다.")
+            : latest
+              ? `${errors ? "일부 실패" : "완료"} · ${latest.t}`
+              : queue.split("\n").at(-1));
     $("progressSummary").textContent = summary;
     $("progressSummary").title = summary;
     const finished = progressSteps.filter((item) =>
@@ -1447,6 +1490,8 @@ ${doc.text}`;
     progressSteps = list;
     list[i].cls = cls;
     if (txt) list[i].t = txt;
+    if (cls === "run" && S.busy && S.extractionStatus !== "stopping")
+      $("upmsg").textContent = `${S.file?.name || "논문"} · ${list[i].t} 중…`;
     $("steps").innerHTML = list
       .map((s) => `<li class="${s.cls || ""}">${esc(s.t)}</li>`)
       .join("");
@@ -1497,6 +1542,7 @@ ${doc.text}`;
     if (retryFailed && (!retry?.tasks.length || isRev(old))) return;
 
     S.busy = true;
+    setExtractionStatus("running");
     updateControls();
     $("stop").hidden = false;
     S.ctl = new AbortController();
@@ -1525,8 +1571,10 @@ ${doc.text}`;
             d.meta?.status === "complete",
         )
       ) {
-        $("upmsg").textContent =
-          "완료된 동일 PDF를 건너뛰었습니다. 모델·옵션을 바꿔 평가하려면 해당 논문의 ‘PDF로 다시 추출’을 사용하세요. 기존 결과는 먼저 JSON으로 백업하세요.";
+        setExtractionStatus(
+          "skipped",
+          "완료된 동일 PDF를 건너뛰었습니다. 모델·옵션을 바꿔 평가하려면 해당 논문의 ‘PDF로 다시 추출’을 사용하세요. 기존 결과는 먼저 JSON으로 백업하세요.",
+        );
         return "skipped";
       }
       const doc = await readPdf(S.file);
@@ -1994,21 +2042,27 @@ ${doc.text}`;
       step(st, st.length - 1, "run");
       await savePaper(id, summary, data, rows);
       step(st, st.length - 1, "done");
-      $("upmsg").textContent = failed.length
+      const completionMessage = failed.length
         ? `저장했습니다. 일부 작업에 실패한 소제목: ${failed.join(", ")}. 성공한 작업은 보존했습니다.`
         : "저장했습니다.";
+      $("upmsg").textContent = completionMessage;
       S.sel = id;
       S.tab = "pub";
       S.grp = null;
       render();
+      let externalError = "";
       if (!retryFailed && $("external").checked)
         await enrichPaper(id, sig, { withinExtraction: true }).catch((e) => {
           if (sig.aborted) throw e;
-          $("upmsg").textContent += " 외부 DB 조회 실패: " + errMsg(e);
+          externalError = " 외부 DB 조회 실패: " + errMsg(e);
         });
-      return failed.length ? "partial" : "complete";
+      const outcome = failed.length || externalError ? "partial" : "complete";
+      setExtractionStatus(outcome, completionMessage + externalError);
+      return outcome;
     } catch (e) {
-      $("upmsg").textContent = errMsg(e);
+      const cancelled =
+        sig.aborted || e?.code === "cancelled" || e?.name === "AbortError";
+      setExtractionStatus(cancelled ? "cancelled" : "failed", errMsg(e));
       const o = localLoad();
       o.runs ||= [];
       if (!checkpointSaved)
@@ -2016,7 +2070,7 @@ ${doc.text}`;
           file_name: S.file?.name,
           file_sha256: fingerprint,
           started_at: started,
-          status: sig.aborted ? "cancelled" : "failed",
+          status: cancelled ? "cancelled" : "failed",
           error: errMsg(e),
           api_calls: structuredClone(sample.calls),
         });
@@ -2045,6 +2099,7 @@ ${doc.text}`;
     const sample = FishRuntime.createSample();
 
     S.busy = true;
+    setExtractionStatus("running");
     updateControls();
     $("stop").hidden = false;
     S.ctl = new AbortController();
@@ -2091,10 +2146,25 @@ ${doc.text}`;
       await localSave(o);
       S.data[id] = nd;
       step(st, st.length - 1, "done");
-      $("upmsg").textContent = "그림·표를 다시 저장했습니다.";
+      const partial =
+        (ft.tabledata || []).some((t) => t.error) ||
+        (ft.figimgs || []).some((f) => /처리 실패/.test(f.reason));
+      setExtractionStatus(
+        partial ? "partial" : "complete",
+        partial
+          ? "그림·표 일부 작업에 실패했습니다. 성공한 결과는 저장했습니다."
+          : "그림·표를 다시 저장했습니다.",
+      );
       renderSheet();
     } catch (e) {
-      $("upmsg").textContent = errMsg(e);
+      setExtractionStatus(
+        S.ctl.signal.aborted ||
+          e?.code === "cancelled" ||
+          e?.name === "AbortError"
+          ? "cancelled"
+          : "failed",
+        errMsg(e),
+      );
     } finally {
       S.busy = false;
       updateControls();
@@ -4889,9 +4959,20 @@ ${doc.text}`;
   async function startQueue() {
     if (!S.storageReady || isWorking() || !S.files?.length) return;
     S.batch = true;
-    updateControls();
     S.stopQueue = false;
+    setExtractionStatus(
+      "running",
+      `PDF ${S.files.length}편 추출을 시작합니다…`,
+    );
+    updateControls();
     const outcomes = [];
+    const labels = {
+      complete: "완료",
+      partial: "일부 작업 실패",
+      cancelled: "중지",
+      failed: "실패",
+      skipped: "완료된 동일 PDF 건너뜀 (모델·옵션 변경 시 ‘PDF로 다시 추출’)",
+    };
     resetProgress();
     try {
       for (const [index, file] of S.files.entries()) {
@@ -4900,11 +4981,15 @@ ${doc.text}`;
         $("dropT").textContent =
           `${index + 1}/${S.files.length} · ${file.name}`;
         const status = await extract();
-        outcomes.push({ file: file.name, status });
+        outcomes.push({
+          file: file.name,
+          status: S.extractionStatus === "cancelled" ? "cancelled" : status,
+          message: $("upmsg").textContent,
+        });
         $("queueStatus").textContent = outcomes
           .map(
             (r) =>
-              `${r.file}: ${r.status === "skipped" ? "완료된 동일 PDF 건너뜀 (모델·옵션 변경 시 ‘PDF로 다시 추출’)" : r.status}`,
+              `${r.file}: ${labels[r.status] || r.status}${["partial", "failed", "cancelled"].includes(r.status) ? " · " + r.message : ""}`,
           )
           .join("\n");
         updateProgressPanel();
@@ -4912,7 +4997,47 @@ ${doc.text}`;
       }
     } finally {
       S.batch = false;
+      const counts = (status) =>
+        outcomes.filter((r) => r.status === status).length;
+      const pending = S.files.length - outcomes.length;
+      // 앞선 파일의 부분 실패를 마지막 파일의 성공으로 덮지 않습니다.
+      const outcome =
+        S.stopQueue || counts("cancelled")
+          ? "cancelled"
+          : counts("failed") || !outcomes.length
+            ? "failed"
+            : counts("partial")
+              ? "partial"
+              : counts("skipped") === outcomes.length
+                ? "skipped"
+                : "complete";
+      const details = [
+        ["완료", counts("complete")],
+        ["일부 실패", counts("partial")],
+        ["건너뜀", counts("skipped")],
+        ["실패", counts("failed")],
+        ["중지", counts("cancelled")],
+        ["미처리", pending],
+      ]
+        .filter(([, count]) => count)
+        .map(([label, count]) => `${label} ${count}편`)
+        .join(" · ");
+      const lastIssue = outcomes.findLast((r) =>
+        ["partial", "failed", "cancelled"].includes(r.status),
+      );
+      const detailMessage = ["failed", "cancelled", "partial"].includes(outcome)
+        ? " " + (lastIssue?.message || $("upmsg").textContent)
+        : "";
+      setExtractionStatus(
+        outcome,
+        `PDF ${S.files.length}편 · ${details}.${detailMessage}`,
+      );
+      $("dropT").textContent =
+        S.files.length === 1
+          ? S.files[0].name
+          : `PDF ${S.files.length}편 선택됨`;
       updateControls();
+      updateProgressPanel();
     }
   }
   const isRecord = (value) =>
@@ -5069,11 +5194,13 @@ ${doc.text}`;
     }
     S.file = f;
     S.files = [f];
+    setExtractionStatus(
+      "idle",
+      `${(f.size / 1e6).toFixed(1)} MB · 추출 시작을 누르세요.`,
+    );
     $("dropT").textContent = f.name;
     updateControls();
     resetProgress();
-    $("upmsg").textContent =
-      `${(f.size / 1e6).toFixed(1)} MB · 추출 시작을 누르세요.`;
   }
   function pickMany(files) {
     if (!S.storageReady || isWorking()) return;
@@ -5083,6 +5210,9 @@ ${doc.text}`;
     S.files = list;
     $("dropT").textContent =
       list.length === 1 ? list[0].name : `PDF ${list.length}편 선택됨`;
+    if (list.length > 1)
+      $("upmsg").textContent =
+        `PDF ${list.length}편 · ${(list.reduce((size, f) => size + f.size, 0) / 1e6).toFixed(1)} MB · 추출 시작을 누르세요.`;
   }
   $("pdf").onchange = (e) => pickMany(e.target.files);
   const dz = $("drop");
@@ -5099,7 +5229,12 @@ ${doc.text}`;
   $("run").onclick = () => startQueue();
   $("stop").onclick = () => {
     S.stopQueue = true;
+    setExtractionStatus(
+      "stopping",
+      "중지를 요청했습니다. 진행 중인 작업을 정리하고 있습니다…",
+    );
     S.ctl?.abort();
+    updateProgressPanel();
   };
   $("q").oninput = render;
   $("list").onclick = (e) => {
@@ -5184,8 +5319,7 @@ ${doc.text}`;
             break;
           }
           S.serviceReady = true;
-          $("serviceStatus").textContent = "추출 준비 완료";
-          $("serviceStatus").parentElement.dataset.state = "ready";
+          updateUploadStatus();
           return;
         } catch {
           if (attempt < 7 && Date.now() < deadline)

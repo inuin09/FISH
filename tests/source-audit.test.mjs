@@ -163,6 +163,56 @@ test("reference-list labels do not manufacture a serum/plasma discrepancy", () =
   assert.deepEqual(plain(result.checked_pages), [1]);
 });
 
+test("two-column References headings joined to a sentence require following bibliography entries", () => {
+  const data = fixture();
+  const pages = [
+    "Methods\nBlood serum was measured.\nDiscussion. Growth changed. References\nThe other column continues here.\nOther column text Smith, A.B., Jones, C., 2002. Plasma in another species.\nBrown, D., White, E., 2005. Other species.\n",
+    "More references discuss blood plasma.",
+  ];
+  const result = sourceAudit.audit(data, { pages });
+  assert.equal(
+    result.issues.some((issue) => issue.kind === "specimen_label_discrepancy"),
+    false,
+  );
+  assert.deepEqual(plain(result.checked_pages), [1]);
+});
+
+test("an inline bibliography heading at a page end can use next-page bibliographic evidence", () => {
+  const result = sourceAudit.audit(fixture(), {
+    pages: [
+      "Blood serum was measured. References",
+      "Smith, A., 2002. Blood plasma in other species.\nBrown, B., 2005. Other species.",
+    ],
+  });
+  assert.equal(
+    result.issues.some((issue) => issue.kind === "specimen_label_discrepancy"),
+    false,
+  );
+  assert.deepEqual(plain(result.checked_pages), [1]);
+});
+
+test("ordinary references mentions and an unconfirmed inline title retain the body", () => {
+  for (const mention of [
+    "Methods refer to References\nSmith, A., 2002. Another work.\nBrown, B., 2005. Another work.",
+    "See references for details.",
+    "Discussion. References\nThis is continued prose without bibliography entries.",
+  ]) {
+    const result = sourceAudit.audit(fixture(), {
+      pages: [
+        `Blood serum was measured.\n${mention}`,
+        "The same experimental blood plasma was measured.",
+      ],
+    });
+    assert.equal(
+      result.issues.some(
+        (issue) => issue.kind === "specimen_label_discrepancy",
+      ),
+      true,
+    );
+    assert.deepEqual(plain(result.checked_pages), [1, 2]);
+  }
+});
+
 test("stored excerpts support reinspection without claiming full-PDF coverage", () => {
   const data = fixture();
   data.evidence = [
