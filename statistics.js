@@ -71,9 +71,14 @@
   function isNumeric(value) {
     if (!present(value) || typeof value === "boolean") return false;
     const candidate = text(value).replace(/−/g, "-");
+    // 일부 논문의 중점 소수 표기는 판정할 때만 변환합니다. 원문 문자열은 그대로 보존합니다.
+    // 숫자 사이 중점 하나만 허용하여 곱셈식·단위·범위 등을 수치로 오인하지 않습니다.
+    const decimal = /^[+-]?\d+·\d+(?:e[+-]?\d+)?$/i.test(candidate)
+      ? candidate.replace("·", ".")
+      : candidate;
     return (
-      /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(candidate) &&
-      Number.isFinite(Number(candidate))
+      /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(decimal) &&
+      Number.isFinite(Number(decimal))
     );
   }
   function graphSource(value) {

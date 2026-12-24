@@ -283,6 +283,101 @@ test("numeric recognition excludes missing values, censored values, ranges and u
   assert.throws(() => stats.normalizeRows([null]), /객체/);
 });
 
+test("single middle-dot decimals are recognized without accepting expressions or malformed numbers", () => {
+  for (const value of [
+    "7·1",
+    "8·7",
+    "0·0",
+    "−0·5",
+    "+12·34",
+    " 7·1 ",
+    "7·1e-3",
+    "−8·7E+2",
+    "1·2e−3",
+    "1.2e-3",
+    "−1.2E+3",
+  ])
+    assert.equal(stats.isNumeric(value), true, value);
+  for (const value of [
+    "1·2·3",
+    "7·1.2",
+    "7.1·2",
+    "·1",
+    "1·",
+    "1e2·3",
+    "1·2e3·4",
+    "7 · 1",
+    "7· 1",
+    "7·1 mg/L",
+    "mg·L−1",
+    "7·1×10³",
+    "7·1 * 2",
+    "a·b",
+    "7·1a",
+    "7·1 ± 0·2",
+    "7·1–8·7",
+    "7·1-8·7",
+    "<7·1",
+    "ND",
+    "N.D.",
+    "7⋅1",
+    "7•1",
+    "1·2e309",
+    "NaN",
+    "Infinity",
+  ])
+    assert.equal(stats.isNumeric(value), false, value);
+});
+
+test("middle-dot means stay verbatim in display and export while numeric flags are recalculated", () => {
+  const raw = Object.freeze({
+    statistic_type: "mean",
+    mean: "7·1",
+    se: "0·2",
+    value_source: "table",
+    value_unit: "%",
+    has_numeric_result: false,
+    source_text: "Final body weight: 7·1, SE 0·2",
+  });
+  const before = JSON.stringify(raw);
+  const row = stats.normalizeRow(raw);
+  assert.equal(row.has_numeric_result, true);
+  assert.equal(row.mean, "7·1");
+  assert.equal(row.value, "7·1");
+  assert.equal(row.se, "0·2");
+  assert.equal(row.source_text, raw.source_text);
+  assert.equal(stats.formatValue(row), "평균: 7·1 % (SE 0·2)");
+  assert.equal(
+    stats.exportValues(row)[stats.exportColumns.indexOf("value")],
+    "7·1",
+  );
+  assert.deepEqual(plain(stats.normalizeRow(row)), plain(row));
+  assert.equal(JSON.stringify(raw), before);
+});
+
+test("legacy middle-dot graph values preserve originals and do not promote invalid quantities", () => {
+  const raw = Object.freeze({
+    mean: "8·7",
+    value_source: "graph_estimate",
+    graph_reading_requested: true,
+    has_numeric_result: false,
+  });
+  const row = stats.normalizeRow(raw);
+  assert.equal(row.value, "8·7");
+  assert.equal(row.statistic_original.mean, "8·7");
+  assert.equal(row.has_numeric_result, true);
+  assert.equal(row.graph_reading_status, "numerical");
+  assert.equal(raw.mean, "8·7");
+  assert.equal(raw.has_numeric_result, false);
+  assert.deepEqual(plain(stats.normalizeRow(row)), plain(row));
+  for (const value of ["1·2·3", "7·1 mg/L", "7·1–8·7", "ND"])
+    assert.equal(
+      stats.normalizeRow({ value, value_source: "graph_estimate" })
+        .has_numeric_result,
+      false,
+    );
+});
+
 test("paper 88 private baseline: all 11 fold cases corrected and 16 blank graph rows remain qualitative", async (t) => {
   const fixture = new URL(
     "../local-data/smoke-20261224-011647/toxicity_all_20261224.json",
