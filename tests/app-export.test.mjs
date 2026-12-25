@@ -11,6 +11,7 @@ const [
   extractionSource,
   conditionsSource,
   sourceAuditSource,
+  reviewLinksSource,
 ] = await Promise.all(
   [
     "app.js",
@@ -19,6 +20,7 @@ const [
     "extraction.js",
     "conditions.js",
     "source-audit.js",
+    "review-links.js",
   ].map((file) => readFile(new URL(`../${file}`, import.meta.url), "utf8")),
 );
 
@@ -63,9 +65,10 @@ function harness(workspace) {
   vm.runInContext(extractionSource, context);
   vm.runInContext(conditionsSource, context);
   vm.runInContext(sourceAuditSource, context);
+  vm.runInContext(reviewLinksSource, context);
   vm.runInContext(
     appSource.slice(0, appSource.indexOf(marker)) +
-      "\n globalThis.__app = {S,hydrate,tables,exportCsv,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc};\n}",
+      "\n globalThis.__app = {S,hydrate,tables,exportCsv,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc,externalLookupCard,periodRows,reviewStudyCell,reviewLinkCard};\n}",
     context,
   );
   const app = context.__app;
@@ -145,15 +148,19 @@ function minimalWorkspace() {
 test("Results serialize combined toxicant IDs identically for Excel cells and CSV without changing raw rows", async () => {
   const workspace = minimalWorkspace();
   const template = workspace.rows["test-paper"][0];
-  workspace.rows["test-paper"] = [["T1", "T2"], "T1", null, []].map(
-    (id) => ({ ...template, toxicant_id: id }),
-  );
+  workspace.rows["test-paper"] = [["T1", "T2"], "T1", null, []].map((id) => ({
+    ...template,
+    toxicant_id: id,
+  }));
   const before = JSON.stringify(workspace);
   const app = harness(workspace);
   const table = app.tables(allRows(app)).Results;
   const column = table[0].indexOf("toxicant_id");
   const expected = ["T1; T2", "T1", "", ""];
-  assert.deepEqual(Array.from(table.slice(1), (row) => row[column]), expected);
+  assert.deepEqual(
+    Array.from(table.slice(1), (row) => row[column]),
+    expected,
+  );
   assert.equal(table[0].length, 64);
   assert.ok(table.every((row) => row.length === 64));
   await app.exportCsv();
@@ -1297,4 +1304,136 @@ test("KR reference snapshots retain their own dates and conditions after the bun
     values(toxicantRows, "older")[0][toxicantRows[0].indexOf("kr_regulation")],
     /KECO-101/,
   );
+});
+
+test("외부 조회 기록은 접힌 요약에서 성공·미일치·실패를 구분하고 세부 기록을 유지한다", () => {
+  const app = harness(minimalWorkspace());
+  const records = [
+    { provider: "A", status: "ok", query: "fish" },
+    { provider: "B", status: "notfound", reason: "no record" },
+    { provider: "C", status: "error", reason: "timeout" },
+  ];
+  const before = JSON.stringify(records);
+  const html = app.externalLookupCard({ external_lookups: records });
+  assert.match(html, /^<details class="card from-ext lookup-log">/);
+  assert.match(html, /조회 성공 1건/);
+  assert.match(html, /일치 자료 없음 1건/);
+  assert.match(html, /조회 실패 1건/);
+  assert.match(html, /timeout/);
+  assert.equal(JSON.stringify(records), before);
+});
+
+test("기간 구분은 원래 행 순서와 값을 보존하며 미보고 시점을 별도로 표시한다", () => {
+  const app = harness(minimalWorkspace());
+  const rows = [
+    { id: "a", duration_text: "2 weeks" },
+    { id: "b", duration_text: "2 weeks" },
+    { id: "c", duration_text: "4 weeks" },
+    { id: "d", duration_text: "NR" },
+    { id: "e", duration_text: "2 weeks" },
+  ];
+  const before = JSON.stringify(rows);
+  const html = app.periodRows(rows, 9, (r) => `<tr><td>${r.id}</td></tr>`);
+  assert.equal((html.match(/period-heading/g) || []).length, 4);
+  assert.match(html, /노출기간 · 기간 미보고/);
+  assert.ok(
+    html.indexOf(">a<") < html.indexOf(">b<") &&
+      html.indexOf(">c<") < html.indexOf(">d<") &&
+      html.indexOf(">d<") < html.indexOf(">e<"),
+  );
+  assert.equal(JSON.stringify(rows), before);
+  assert.doesNotMatch(
+    app.periodRows(rows.slice(0, 2), 9, () => "row"),
+    /period-heading/,
+  );
+});
+
+test("리뷰 연결 검사는 원래 Results ID와 사람 검증 상태를 보존한 별도 시트다", () => {
+  const w = minimalWorkspace(),
+    d = w.data["test-paper"];
+  d.publication.paper_type = "Narrative review";
+  d.publication.study_type = "review";
+  d.review_structure = true;
+  d.reviewed_studies = [
+    {
+      id: "S1",
+      section: "2",
+      ref: "A (2020)",
+      toxicant_name: "zinc",
+      scientific_name_reported: "Danio rerio",
+    },
+    {
+      id: "S2",
+      section: "3",
+      ref: "A (2020)",
+      toxicant_name: "zinc",
+      scientific_name_reported: "Danio rerio",
+    },
+  ];
+  w.rows["test-paper"] = [
+    {
+      section: "3",
+      ref: "A (2020)",
+      toxicant_name: "zinc",
+      scientific_name_reported: "Danio rerio",
+      study_ids: ["S1", "S2"],
+      verification_status: "verified",
+    },
+  ];
+  const before = JSON.stringify(w),
+    app = harness(w),
+    out = app.tables(allRows(app));
+  assertAligned(out);
+  assert.equal(cell(out.Results, "study_ids"), "S1; S2");
+  assert.equal(cell(out["Review link audit"], "resolved_study_ids"), "S2");
+  assert.equal(
+    cell(out["Review link audit"], "original_verification_status"),
+    "verified",
+  );
+  assert.equal(cell(out["Review link audit"], "derived_human_verified"), false);
+  assert.match(
+    app.reviewStudyCell(w.rows["test-paper"][0], d.reviewed_studies),
+    /연결 확인 필요/,
+  );
+  assert.equal(JSON.stringify(w), before);
+  assert.ok(
+    Array.isArray(JSON.parse(cell(out["Review link audit"], "warnings_json"))),
+  );
+});
+
+test("외부 한국명과 사진 출처는 논문 일반명을 바꾸지 않고 별도 내보낸다", () => {
+  const w = minimalWorkspace(),
+    name = "Oreochromis niloticus";
+  w.data["test-paper"].organisms[0].common_name = "paper name";
+  w.species[name.toLowerCase()] = {
+    scientific_name_reported: name,
+    korean_name: {
+      name: "외부 한국명",
+      source: "Wikidata",
+      source_url: "https://www.wikidata.org/wiki/Q1",
+      matched_scientific_name: name,
+    },
+    photo: {
+      url: "https://upload.wikimedia.org/test.png",
+      page: "https://commons.wikimedia.org/wiki/File:Test.png",
+      source: "Wikimedia Commons",
+      author: "Test",
+      license: "CC BY",
+      selection_basis: "학명 일치",
+    },
+  };
+  const app = harness(w),
+    out = app.tables(allRows(app));
+  assertAligned(out);
+  assert.equal(cell(out.Organism, "common_name"), "paper name");
+  assert.equal(
+    cell(out["Species media"], "korean_name_external"),
+    "외부 한국명",
+  );
+  assert.equal(cell(out["Species media"], "selection_basis"), "학명 일치");
+  assert.match(
+    app.speciesCard(name, w.data["test-paper"]),
+    /한국명 \(외부 자료\)/,
+  );
+  assert.match(app.photoFig(name, w.data["test-paper"]), /사진 선택 기준/);
 });

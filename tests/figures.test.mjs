@@ -323,6 +323,135 @@ test("다른 그림 캡션/본문이 패널 사이에 있으면 합치지 않고
   );
 });
 
+// 원문 그림/수치 대신 단순 도형으로, 캡션까지 감싼 출판사 테두리를 재현합니다.
+const vectorMark = (box) => ({ kind: "vector", box });
+const frameEdges = ([x0, y0, x1, y1]) => [
+  vectorMark([x0, y0, x0 + 0.001, y1]),
+  vectorMark([x1 - 0.001, y0, x1, y1]),
+  vectorMark([x0, y0, x1, y0 + 0.001]),
+  vectorMark([x0, y1 - 0.001, x1, y1]),
+];
+function framedFigures() {
+  const panels = [
+    [0.2, 0.13, 0.45, 0.24],
+    [0.52, 0.13, 0.8, 0.24],
+    [0.2, 0.29, 0.45, 0.4],
+    [0.52, 0.29, 0.8, 0.4],
+    [0.15, 0.75, 0.3, 0.86],
+    [0.4, 0.75, 0.55, 0.86],
+    [0.65, 0.75, 0.85, 0.86],
+    [0.16, 0.77, 0.18, 0.85],
+  ].map(vectorMark);
+  return {
+    width: 600,
+    height: 800,
+    images: [],
+    graphics: {
+      complete: true,
+      marks: [
+        ...frameEdges([0.08, 0.1, 0.92, 0.5]),
+        ...panels,
+        ...frameEdges([0.08, 0.72, 0.92, 0.94]),
+      ],
+    },
+    captions: [
+      caption("Fig. 1", [0.11, 0.45, 0.88, 0.47]),
+      caption("Fig. 2", [0.11, 0.9, 0.88, 0.92]),
+    ],
+    text_boxes: [
+      { text: "Response unit", box: [0.16, 0.16, 0.18, 0.34] },
+      { text: "Months", box: [0.3, 0.415, 0.38, 0.432] },
+      { text: "Lower response unit", box: [0.105, 0.77, 0.125, 0.85] },
+      { text: "Months", box: [0.7, 0.872, 0.78, 0.887] },
+    ],
+    text_lines: [
+      {
+        text: "This body paragraph separates the two complete figures and is not part of either plot.",
+        box: [0.1, 0.55, 0.9, 0.65],
+      },
+    ],
+  };
+}
+
+test("캡션을 감싼 닫힌 테두리는 제외하고 같은 페이지의 위·아래 다중 패널을 분리한다", () => {
+  const layout = framedFigures();
+  const before = plain(layout);
+  const first = figures.resolveRegion(layout, { label: "Fig. 1" });
+  const second = figures.resolveRegion(layout, { label: "Fig. 2" });
+  for (const result of [first, second]) {
+    assert.equal(result.crop_status, "pdf_graphics_region");
+    assert.equal(result.geometry_evidence.excluded_frame_marks, 4);
+    assert.equal(result.geometry_evidence.painted_marks, 4);
+  }
+  assert.ok(first.box[0] < 0.16 && first.box[2] > 0.8);
+  assert.ok(first.box[1] < 0.13 && first.box[3] > 0.432 && first.box[3] < 0.45);
+  assert.ok(second.box[0] < 0.105 && second.box[2] > 0.85);
+  assert.ok(
+    second.box[1] > 0.72 && second.box[3] > 0.887 && second.box[3] < 0.9,
+  );
+  assert.ok(first.box[3] < second.box[1], "두 그림/중간 본문을 합치지 않는다");
+  assert.deepEqual(plain(layout), before, "PDF 분석 원본을 수정하지 않는다");
+});
+
+test("닫히지 않은 선은 장식 테두리로 간주하지 않고 모호한 원본을 보존한다", () => {
+  const layout = framedFigures();
+  layout.graphics.marks.splice(3, 1); // 위 그림 테두리의 아래 선이 없음
+  assert.equal(
+    figures.resolveRegion(layout, { label: "Fig. 1" }).crop_status,
+    "full_page_fallback",
+  );
+});
+
+test("별도 경로인 둥근 모서리까지 연결될 때만 캡션 테두리 전체를 제외한다", () => {
+  const layout = framedFigures();
+  const rounded = [
+    [0.08, 0.105, 0.081, 0.495],
+    [0.919, 0.105, 0.92, 0.495],
+    [0.085, 0.1, 0.915, 0.101],
+    [0.085, 0.499, 0.915, 0.5],
+    [0.08, 0.1, 0.085, 0.105],
+    [0.915, 0.1, 0.92, 0.105],
+    [0.08, 0.495, 0.085, 0.5],
+    [0.915, 0.495, 0.92, 0.5],
+  ].map(vectorMark);
+  layout.graphics.marks.splice(0, 4, ...rounded);
+  const result = figures.resolveRegion(layout, { label: "Fig. 1" });
+  assert.equal(result.crop_status, "pdf_graphics_region");
+  assert.equal(result.geometry_evidence.excluded_frame_marks, 8);
+  assert.equal(result.geometry_evidence.painted_marks, 4);
+  assert.ok(
+    result.box[3] < 0.45,
+    "둥근 아래 모서리가 캡션까지 영역을 늘리지 않는다",
+  );
+});
+
+test("캡션을 둘러싸지 않은 범례/축 사각형은 장식으로 삭제하지 않는다", () => {
+  const layout = framedFigures();
+  layout.graphics.marks = [
+    ...layout.graphics.marks.slice(4, 8),
+    ...frameEdges([0.55, 0.15, 0.78, 0.22]),
+  ];
+  layout.captions = [layout.captions[0]];
+  const result = figures.resolveRegion(layout, { label: "Fig. 1" });
+  assert.equal(result.crop_status, "pdf_graphics_region");
+  assert.equal(result.geometry_evidence.excluded_frame_marks, 0);
+  assert.equal(result.geometry_evidence.painted_marks, 8);
+});
+
+test("테두리 안에 여러 본문 줄이 섞이면 그림만이라고 확정하지 않는다", () => {
+  const layout = framedFigures();
+  const prose =
+    "Long prose in a boxed section must not be silently included as graph text or a legend.";
+  layout.text_lines.push(
+    { text: prose, box: [0.12, 0.15, 0.88, 0.17] },
+    { text: prose, box: [0.12, 0.18, 0.88, 0.2] },
+  );
+  assert.equal(
+    figures.resolveRegion(layout, { label: "Fig. 1" }).crop_status,
+    "full_page_fallback",
+  );
+});
+
 test("전체 경계를 추적하지 못하는 음영/이미지 묶음은 모델 상자가 있어도 원본으로 보존한다", async () => {
   const layout = await graphicsLayout(
     ops(...vectorRect(100, 250, 400, 200), ["shadingFill", ["unresolved"]]),

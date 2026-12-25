@@ -7,6 +7,7 @@ import {
   today,
 } from "./external-http.mjs";
 import { lookupKosis } from "./providers-domestic.mjs";
+import { lookupWikimediaSpecies } from "./providers-wikimedia.mjs";
 
 export async function lookupSpecies(name, lookup, env, signal) {
   const key = nameKey(name),
@@ -30,13 +31,11 @@ export async function lookupSpecies(name, lookup, env, signal) {
         if (matches.length !== 1)
           return {
             status: "ambiguous",
-            candidates: matches
-              .slice(0, 20)
-              .map((row) => ({
-                id: row.AphiaID,
-                name: row.scientificname,
-                authority: row.authority,
-              })),
+            candidates: matches.slice(0, 20).map((row) => ({
+              id: row.AphiaID,
+              name: row.scientificname,
+              authority: row.authority,
+            })),
           };
         const fields = [
           "AphiaID",
@@ -170,6 +169,21 @@ export async function lookupSpecies(name, lookup, env, signal) {
   lookups.push(gbif);
   data.gbif = gbif;
   data.sources.push(gbif.source_url);
+  // 두 분류 DB 중 하나에서 정확히 확인한 유효 학명만 대표 종 자료에 사용합니다.
+  if (worms.status === "ok" || gbif.status === "ok") {
+    const wikimedia = await lookupWikimediaSpecies(
+      w?.valid_name || gbif.accepted_scientific_name || name,
+      lookup,
+      signal,
+    );
+    Object.assign(data, wikimedia.data);
+    lookups.push(...wikimedia.lookups);
+    data.sources.push(
+      ...wikimedia.lookups.map((row) => row.source_url).filter(Boolean),
+    );
+    if (data.photo)
+      data.unavailable = data.unavailable.filter((item) => item !== "photos");
+  }
   if (gbif.status === "ok") {
     if (worms.status !== "ok") {
       data.status = "ok";
@@ -199,71 +213,103 @@ export async function lookupSpecies(name, lookup, env, signal) {
     );
     lookups.push(occurrence);
     data.gbif.occurrence = occurrence;
-    const photo = await lookup(
-      {
-        provider: "GBIF photo",
-        query: name,
-        url: endpoint("https://api.gbif.org/v1/occurrence/search", {
-          taxonKey: gbif.taxon_key,
-          mediaType: "StillImage",
-          license: "CC_BY_4_0",
-          limit: 10,
-        }),
-        transform(payload) {
-          if (!Array.isArray(payload?.results))
-            throw new Error("invalid_gbif_media_response");
-          for (const record of payload.results) {
-            // 상위 분류·근연종 사진과 출처 불명 라이선스 사진을 채택하지 않습니다.
-            if (String(record.speciesKey) !== String(gbif.taxon_key)) continue;
-            for (const media of list(record.media)) {
-              if (
-                media.type !== "StillImage" ||
-                !/^https:\/\//.test(media.identifier || "")
-              )
+    if (!data.photo) {
+      const photo = await lookup(
+        {
+          provider: "GBIF photo",
+          query: name,
+          url: endpoint("https://api.gbif.org/v1/occurrence/search", {
+            taxonKey: gbif.taxon_key,
+            mediaType: "StillImage",
+            license: "CC_BY_4_0",
+            limit: 10,
+          }),
+          transform(payload) {
+            if (!Array.isArray(payload?.results))
+              throw new Error("invalid_gbif_media_response");
+            const candidates = [];
+            for (const record of payload.results) {
+              // 상위 분류·근연종 사진과 출처 불명 라이선스 사진을 채택하지 않습니다.
+              if (String(record.speciesKey) !== String(gbif.taxon_key))
                 continue;
-              const license = String(media.license || "");
-              if (
-                !/^https?:\/\/creativecommons\.org\/(licenses\/by\/4\.0|publicdomain\/zero\/1\.0)\//.test(
-                  license,
+              for (const media of list(record.media)) {
+                if (
+                  media.type !== "StillImage" ||
+                  !/^https:\/\//.test(media.identifier || "")
                 )
-              )
-                continue;
-              return {
-                status: "ok",
-                photo: {
-                  url: media.identifier,
-                  author: textValue(media.creator || media.rightsHolder, 200),
-                  license: license.includes("/zero/") ? "CC0 1.0" : "CC BY 4.0",
-                  license_url: license,
-                  source:
-                    "GBIF · " +
-                    textValue(
-                      media.publisher ||
-                        record.datasetName ||
-                        "public occurrence",
-                      150,
-                    ),
-                  page: `https://www.gbif.org/occurrence/${record.key}`,
-                  note: "동일 종으로 등록된 공개 관측 사진입니다. 논문의 시험 개체 사진이 아닙니다.",
-                  occurrence_key: record.key,
-                },
-              };
+                  continue;
+                const license = String(media.license || "");
+                if (
+                  !/^https?:\/\/creativecommons\.org\/(licenses\/by\/4\.0|publicdomain\/zero\/1\.0)\//.test(
+                    license,
+                  )
+                )
+                  continue;
+                const author = textValue(
+                  media.creator || media.rightsHolder,
+                  200,
+                );
+                if (!license.includes("/zero/") && !author) continue;
+                const description = textValue(
+                  media.title || media.description || record.occurrenceRemarks,
+                  800,
+                );
+                const quality =
+                  (/lateral|side view|full.body|whole fish|portrait/i.test(
+                    description,
+                  )
+                    ? 10
+                    : 0) -
+                  (/holding|held by|fisherman|angler|person|people|dissect|histolog|otolith|x-ray/i.test(
+                    description,
+                  )
+                    ? 20
+                    : 0);
+                candidates.push({
+                  quality,
+                  photo: {
+                    url: media.identifier,
+                    author,
+                    license: license.includes("/zero/")
+                      ? "CC0 1.0"
+                      : "CC BY 4.0",
+                    license_url: license,
+                    source:
+                      "GBIF · " +
+                      textValue(
+                        media.publisher ||
+                          record.datasetName ||
+                          "public occurrence",
+                        150,
+                      ),
+                    page: `https://www.gbif.org/occurrence/${record.key}`,
+                    note: "동일 종으로 등록된 공개 관측 사진입니다. 논문의 시험 개체 사진이 아닙니다.",
+                    occurrence_key: record.key,
+                    description,
+                    selection_basis:
+                      "GBIF 관측 사진 대체 · 동일 speciesKey · 사진별 공개 이용조건 · 메타데이터 선별",
+                  },
+                });
+              }
             }
-          }
-          return {
-            status: "notfound",
-            reason:
-              "조회한 10건에서 정확한 종 식별자와 사진별 CC BY/CC0 이용조건을 함께 확인하지 못했습니다.",
-          };
+            candidates.sort((a, b) => b.quality - a.quality);
+            if (candidates.length)
+              return { status: "ok", photo: candidates[0].photo };
+            return {
+              status: "notfound",
+              reason:
+                "조회한 10건에서 정확한 종 식별자와 사진별 CC BY/CC0 이용조건을 함께 확인하지 못했습니다.",
+            };
+          },
         },
-      },
-      signal,
-    );
-    lookups.push(photo);
-    data.photo_lookup = photo;
-    if (photo.photo) {
-      data.photo = photo.photo;
-      data.unavailable = data.unavailable.filter((item) => item !== "photos");
+        signal,
+      );
+      lookups.push(photo);
+      data.photo_lookup = photo;
+      if (photo.photo) {
+        data.photo = photo.photo;
+        data.unavailable = data.unavailable.filter((item) => item !== "photos");
+      }
     }
   }
   if (worms.status === "ok") {

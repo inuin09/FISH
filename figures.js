@@ -7,7 +7,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "2026-12-24.7";
+  const VERSION = "2026-12-25.1";
   const IDENTITY = [1, 0, 0, 1, 0, 0];
   const LIMITS = Object.freeze({
     panels: 16,
@@ -555,12 +555,105 @@
   }
 
   /** 캡션/본문을 경계로 삼아 실제 그리기 명령의 여러 패널을 함께 보존합니다. */
+  // 일부 출판사는 그래프와 캡션을 하나의 얇은 테두리로 감쌉니다.
+  // 이 장식선을 그래프의 축으로 세면 캡션 아래까지 영역이 늘어납니다.
+  // 캡션 양옆의 긴 선과 위/아래 선이 모두 연결된 경우만 테두리로 분리합니다.
+  function captionFrames(layout) {
+    const viewport = { width: layout.width, height: layout.height };
+    const marks = list(layout.graphics?.marks);
+    const frames = [],
+      excluded = new Set();
+    const dx = 8 / viewport.width,
+      dy = 8 / viewport.height;
+    const vertical = marks.filter(
+      (m) =>
+        m.kind === "vector" &&
+        m.box[2] - m.box[0] <= 2 / viewport.width &&
+        m.box[3] - m.box[1] > 0.08,
+    );
+    const horizontal = marks.filter(
+      (m) =>
+        m.kind === "vector" &&
+        m.box[3] - m.box[1] <= 2 / viewport.height &&
+        m.box[2] - m.box[0] > 0.2,
+    );
+    for (const caption of list(layout.captions)) {
+      const sides = vertical.filter(
+        (m) => m.box[1] < caption.box[1] && m.box[3] > caption.box[3],
+      );
+      for (const left of sides.filter((m) => m.box[2] < caption.box[0])) {
+        for (const right of sides.filter((m) => m.box[0] > caption.box[2])) {
+          if (
+            Math.abs(left.box[1] - right.box[1]) > 2 / viewport.height ||
+            Math.abs(left.box[3] - right.box[3]) > 2 / viewport.height
+          )
+            continue;
+          const edges = horizontal.filter(
+            (m) =>
+              Math.abs(m.box[0] - left.box[0]) <= dx &&
+              Math.abs(m.box[2] - right.box[2]) <= dx,
+          );
+          const tops = edges.filter(
+            (m) => Math.abs(m.box[1] - left.box[1]) <= dy,
+          );
+          const bottoms = edges.filter(
+            (m) => Math.abs(m.box[3] - left.box[3]) <= dy,
+          );
+          if (
+            tops.length !== 1 ||
+            bottoms.length !== 1 ||
+            tops[0] === bottoms[0]
+          )
+            continue;
+          const border = [left, right, tops[0], bottoms[0]];
+          const box = unionBox(border.map((m) => m.box));
+          // 빈 글상자나 페이지 테두리를 근거로 임의의 그림을 만들지 않습니다.
+          const inner = marks.filter(
+            (m) =>
+              !border.includes(m) &&
+              m.box[0] > box[0] &&
+              m.box[2] < box[2] &&
+              m.box[1] > box[1] &&
+              m.box[3] < caption.box[1],
+          );
+          if (inner.length < 4) continue;
+          const innerBox = unionBox(inner.map((m) => m.box));
+          if (
+            innerBox[2] - innerBox[0] < 0.1 ||
+            innerBox[3] - innerBox[1] < 0.03
+          )
+            continue;
+          // 둥근 모서리는 두 테두리 선을 실제로 이어주는 작은 경로만 제외합니다.
+          const corners = marks.filter(
+            (m) =>
+              m.kind === "vector" &&
+              m.box[2] - m.box[0] <= dx &&
+              m.box[3] - m.box[1] <= dy &&
+              [left, right].some((v) =>
+                intersects(paddedBox(m.box, 1, viewport), v.box),
+              ) &&
+              [tops[0], bottoms[0]].some((h) =>
+                intersects(paddedBox(m.box, 1, viewport), h.box),
+              ),
+          );
+          for (const mark of [...border, ...corners]) excluded.add(mark);
+          frames.push({ caption, box, marks: [...border, ...corners] });
+        }
+      }
+    }
+    return { frames, excluded };
+  }
+
   function graphicsRegion(layout, label) {
     if (!layout.graphics?.complete || !layout.graphics.marks?.length)
       return null;
     const viewport = { width: layout.width, height: layout.height };
     if (!viewport.width || !viewport.height) return null;
     const captions = list(layout.captions);
+    const framing = captionFrames(layout);
+    const graphicMarks = layout.graphics.marks.filter(
+      (mark) => !framing.excluded.has(mark),
+    );
     const bands = [];
     const horizontalOverlap = (a, b) =>
       Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
@@ -583,9 +676,7 @@
       );
     };
     // 패널 사이 공백은 합치되 그 사이에 캡션이나 긴 본문 줄이 있으면 다른 영역입니다.
-    for (const mark of [...layout.graphics.marks].sort(
-      (a, b) => a.box[1] - b.box[1],
-    )) {
+    for (const mark of [...graphicMarks].sort((a, b) => a.box[1] - b.box[1])) {
       const previous = bands.at(-1);
       if (
         previous &&
@@ -600,6 +691,7 @@
     for (const caption of captions.filter(
       (c) => labelKey(c.label) === labelKey(label),
     )) {
+      const frame = framing.frames.find((f) => f.caption === caption);
       for (let i = 0; i < bands.length; i++) {
         const band = bands[i];
         if (
@@ -628,14 +720,19 @@
         // 그림 안/가까운 가장자리에 있는 텍스트를 포함합니다. 본문/캡션이 닿으면 추정하지 않습니다.
         const textNear = list(layout.text_boxes).filter(
           (item) =>
-            intersects(item.box, padded) &&
+            (intersects(item.box, padded) ||
+              (frame &&
+                item.box[0] >= frame.box[0] &&
+                item.box[2] <= frame.box[2] &&
+                item.box[1] >= frame.box[1] &&
+                item.box[3] < caption.box[1])) &&
             item.box[1] < caption.box[1] - 2 / viewport.height,
         );
         const proseInside = list(layout.text_lines).filter(
           (line) =>
             line.text.length > 65 &&
             line.box[1] < box[3] &&
-            line.box[3] > box[1] &&
+            line.box[3] > (frame ? frame.box[1] : box[1]) &&
             horizontalOverlap(line.box, box) > 0.2,
         );
         if (proseInside.length > 1) continue;
@@ -658,7 +755,7 @@
         )
           continue;
         if (
-          layout.graphics.marks.some(
+          graphicMarks.some(
             (mark) => intersects(mark.box, box) && !marks.includes(mark),
           )
         )
@@ -672,7 +769,7 @@
             horizontalOverlap(other.box, graphicBox) > 0.1,
         );
         if (nextCaption) continue;
-        candidates.push({ box, marks, caption, graphicBox, textNear });
+        candidates.push({ box, marks, caption, graphicBox, textNear, frame });
       }
     }
     if (candidates.length !== 1) return null;
@@ -681,8 +778,9 @@
       box: chosen.box,
       crop_status: "pdf_graphics_region",
       region_method: "graphics_band_caption",
-      reason:
-        "PDF의 실제 벡터/이미지 그리기 경계와 캡션·주변 텍스트를 연결해 모든 인접 패널을 함께 보존했습니다. 내용과 수치는 미검증입니다.",
+      reason: chosen.frame
+        ? "캡션을 감싼 장식 테두리를 제외하고 실제 그래프 경계·축·범례로 모든 패널을 함께 보존했습니다. 내용과 수치는 미검증입니다."
+        : "PDF의 실제 벡터/이미지 그리기 경계와 캡션·주변 텍스트를 연결해 모든 인접 패널을 함께 보존했습니다. 내용과 수치는 미검증입니다.",
       image_id: null,
       needs_review: true,
       geometry_evidence: {
@@ -692,6 +790,7 @@
         caption_box: chosen.caption.box.slice(),
         graphics_box: chosen.graphicBox,
         text_marks: chosen.textNear.length,
+        excluded_frame_marks: chosen.frame?.marks.length || 0,
         text_outside_graphics: chosen.textNear.filter((item) =>
           item.box.some((value, i) =>
             i < 2 ? value < chosen.graphicBox[i] : value > chosen.graphicBox[i],

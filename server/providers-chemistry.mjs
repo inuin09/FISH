@@ -50,6 +50,27 @@ const containsChemicalName = (longer, shorter) =>
 function chemicalQuery(toxicant, name) {
   const subtype =
     typeof toxicant.subtype === "string" ? toxicant.subtype.trim() : "";
+  // 맨 앞의 waterborne/water-borne은 노출 경로 설명입니다. 화학명 내부나 염·수화물·입자 표기는 제거하지 않습니다.
+  const stripRoute = (value) =>
+    value.replace(/^water(?:borne|-borne)\s+/i, "").trim();
+  const routeName = stripRoute(name),
+    routeSubtype = stripRoute(subtype);
+  if (routeName !== name || routeSubtype !== subtype) {
+    const selected = chemicalQuery(
+      { ...toxicant, subtype: routeSubtype },
+      routeName,
+    );
+    return {
+      ...selected,
+      identity_basis: `${selected.identity_basis}_route_descriptor_removed`,
+      identity_note: [
+        "이름 앞의 waterborne/water-borne 노출 경로 표현만 분리했습니다. 원문 이름과 세부 유형을 보존하고, 남은 화학명 관계 및 정확한 PubChem 동의어·CAS 조건을 그대로 적용합니다.",
+        selected.identity_note,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    };
+  }
   // 강화 효모와 상업 혼합물의 셀레늄 성분을 제품 전체의 단일 CAS로 대체하지 않습니다.
   if (
     /\b(?:(?:se|selenium)[-\s]+enriched|seleni[sz]ed)\s+yeast\b|\bselsaf\b/i.test(

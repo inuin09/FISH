@@ -285,3 +285,57 @@ test("selenium-enriched yeast and Selsaf cannot acquire a single constituent CAS
     assert.deepEqual(result.kosha, {});
   }
 });
+
+test("waterborne exposure prefixes are separated without removing explicit salt, hydrate or particle identity", async () => {
+  for (const [name, subtype, query] of [
+    ["waterborne zinc", "zinc", "zinc"],
+    ["waterborne zinc", "zinc chloride", "zinc chloride"],
+    [
+      "zinc",
+      "water-borne zinc sulfate heptahydrate",
+      "zinc sulfate heptahydrate",
+    ],
+    [
+      "waterborne zinc oxide nanoparticles",
+      "zinc oxide",
+      "zinc oxide nanoparticles",
+    ],
+  ]) {
+    const input = { name, subtype, cas: "NR" },
+      before = structuredClone(input),
+      seen = [];
+    const result = await lookupChemical(
+      input,
+      createLookup(fixtureFetch(query, [query], seen), { spacingMs: 0 }),
+      signal(),
+    );
+    assert.deepEqual(input, before);
+    assert.equal(result.casMapping.identity_query, query);
+    assert.match(result.casMapping.identity_note, /노출 경로/);
+    assert.equal(result.casMapping.reason_code, "no_cas");
+    assert.equal(seen.length, 2);
+  }
+});
+
+test("waterborne stripping never resolves conflicting salts or fabricates CAS from a broader synonym", async () => {
+  const result = await lookupChemical(
+    { name: "waterborne zinc chloride", subtype: "zinc sulfate", cas: "NR" },
+    async () => {
+      throw Error("must not query conflicting identities");
+    },
+    signal(),
+  );
+  assert.equal(result.casMapping.reason_code, "conflicting_reported_names");
+  assert.equal(result.cas, undefined);
+  const seen = [];
+  const mismatch = await lookupChemical(
+    { name: "waterborne zinc sulfate", subtype: "zinc", cas: "NR" },
+    createLookup(fixtureFetch("zinc sulfate", ["zinc", "7440-66-6"], seen), {
+      spacingMs: 0,
+    }),
+    signal(),
+  );
+  assert.equal(mismatch.casMapping.reason_code, "name_mismatch");
+  assert.equal(mismatch.cas, undefined);
+  assert.equal(mismatch.casMapping.identity_query, "zinc sulfate");
+});

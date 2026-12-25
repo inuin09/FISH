@@ -19,6 +19,7 @@ const PUBLIC_FILES = new Map([
   ["/extraction.js", ["extraction.js", "text/javascript; charset=utf-8"]],
   ["/conditions.js", ["conditions.js", "text/javascript; charset=utf-8"]],
   ["/source-audit.js", ["source-audit.js", "text/javascript; charset=utf-8"]],
+  ["/review-links.js", ["review-links.js", "text/javascript; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/statistics.js", ["statistics.js", "text/javascript; charset=utf-8"]],
   ["/figures.js", ["figures.js", "text/javascript; charset=utf-8"]],

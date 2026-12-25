@@ -1038,7 +1038,7 @@ details.tin summary {
   border: 1px solid var(--line);
   background: var(--soft);
   aspect-ratio: 4/3;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .photo figcaption {
@@ -1297,4 +1297,38 @@ details.tin summary {
 .card,
 .lib li small {
   overflow-wrap: anywhere;
+}
+
+/* 실험 설계와 수질은 나란히, 표본 구성은 다음 행 전체 너비로 표시합니다. */
+.exposure-cols {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.exposure-cols .kv {
+  grid-template-columns: minmax(6em, 30%) minmax(0, 1fr);
+}
+.exposure-cols .kv dd {
+  overflow-wrap: anywhere;
+}
+.lookup-log > summary {
+  cursor: pointer;
+}
+.lookup-summary {
+  display: block;
+  margin: 6px 0 0 18px;
+  line-height: 1.7;
+}
+.lookup-log[open] > summary {
+  margin-bottom: 12px;
+}
+.period-heading th {
+  background: var(--soft);
+  color: var(--ink);
+  border-top: 2px solid var(--line);
+  padding: 10px 12px;
+  text-align: left;
+}
+@media (max-width: 900px) {
+  .exposure-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

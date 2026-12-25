@@ -2905,7 +2905,16 @@ ${doc.text}`;
       manual_check_required: "원문 확인 필요",
       partial: "일부 자료 연결",
     };
-    return `<div class="card from-ext"><h3>외부 DB 조회 기록</h3><div class="scroll"><table><thead><tr><th>출처</th><th>조회 대상</th><th>상태</th><th>설명</th></tr></thead><tbody>${d.external_lookups.map((r) => `<tr><td>${esc(r.provider || r.source || "")}</td><td>${esc(r.query || r.name || r.cas || "")}</td><td>${esc(statuses[r.status] || r.status)}</td><td>${esc(r.reason || r.message || r.note || r.error || "")}${(r.source_url || r.url) && /^https?:\/\//.test(r.source_url || r.url) ? ` <a href="${esc(r.source_url || r.url)}" target="_blank" rel="noopener noreferrer">출처</a>` : ""}</td></tr>`).join("")}</tbody></table></div><p class="note2">일치 자료가 없거나 조회에 실패했다는 결과는 안전·비규제를 의미하지 않습니다. 논문 원문과 외부 조회 자료는 분리해 보관합니다.</p></div>`;
+    // 첫 화면에서는 요약만 보여 주고, 세부 조회 결과는 사용자가 펼쳐 확인합니다.
+    const counts = new Map();
+    for (const record of d.external_lookups) {
+      const label = statuses[record.status] || record.status || "상태 미기록";
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    const summary = [...counts]
+      .map(([label, count]) => `${label} ${count}건`)
+      .join(" · ");
+    return `<details class="card from-ext lookup-log"><summary><strong>외부 DB 조회 기록 · ${d.external_lookups.length}건</strong><span class="src lookup-summary">${esc(summary)}</span></summary><div class="scroll"><table><thead><tr><th>출처</th><th>조회 대상</th><th>상태</th><th>설명</th></tr></thead><tbody>${d.external_lookups.map((r) => `<tr><td>${esc(r.provider || r.source || "")}</td><td>${esc(r.query || r.name || r.cas || "")}</td><td>${esc(statuses[r.status] || r.status)}</td><td>${esc(r.reason || r.message || r.note || r.error || "")}${(r.source_url || r.url) && /^https?:\/\//.test(r.source_url || r.url) ? ` <a href="${esc(r.source_url || r.url)}" target="_blank" rel="noopener noreferrer">출처</a>` : ""}</td></tr>`).join("")}</tbody></table></div><p class="note2">일치 자료가 없거나 조회에 실패했다는 결과는 안전·비규제를 의미하지 않습니다. 논문 원문과 외부 조회 자료는 분리해 보관합니다.</p></details>`;
   }
   const capOf = (d, f) =>
     f.caption ||
@@ -3254,7 +3263,7 @@ ${doc.text}`;
       ph = s && s.photo;
     if (!ph || !figUrl(ph))
       return `<figure class="photo"><div class="empty" style="padding:14px;font-size:13px">${s ? "재사용 가능한 사진을 찾지 못했습니다." : "생물종 보완 후 사진이 표시됩니다."}</div></figure>`;
-    return `<figure class="photo"><img src="${esc(figUrl(ph))}" alt="${esc(name)} 사진" loading="lazy"><figcaption>사진: ${esc(ph.author || "저작자 미상")} · ${ph.license_url ? `<a href="${esc(ph.license_url)}">${esc(ph.license)}</a>` : esc(ph.license)} · <a href="${esc(ph.page)}">${esc(ph.source)}</a>${ph.note ? `<br>${esc(ph.note)}` : ""}<br>논문의 시험 개체 사진이 아닌, 같은 종의 공개 사진입니다.</figcaption></figure>`;
+    return `<figure class="photo"><img src="${esc(figUrl(ph))}" alt="${esc(name)} 사진" loading="lazy"><figcaption>사진: ${esc(ph.author || "저작자 미상")} · ${ph.license_url ? `<a href="${esc(ph.license_url)}">${esc(ph.license)}</a>` : esc(ph.license)} · <a href="${esc(ph.page)}">${esc(ph.source)}</a>${ph.credit ? `<br>${esc(ph.credit)}` : ""}${ph.note ? `<br>${esc(ph.note)}` : ""}${ph.selection_basis ? `<details><summary>사진 선택 기준</summary>${esc(ph.selection_basis)}</details>` : ""}<br>논문의 시험 개체 사진이 아닌, 같은 종의 공개 사진입니다.</figcaption></figure>`;
   }
   function prodTable(f) {
     if (!f || !f.asfis_code)
@@ -3357,6 +3366,14 @@ ${doc.text}`;
         ? `<details><summary>${w.synonyms.length}개</summary><span class="src wrap">${w.synonyms.map((x) => `<i>${esc(x)}</i>`).join(", ")}</span></details>`
         : "–",
     ],
+    ...(s.korean_name?.name
+      ? [
+          [
+            "한국명 (외부 자료)",
+            `${esc(s.korean_name.name)} · ${link(s.korean_name.source_url, s.korean_name.source || "출처")}${s.korean_name.note ? `<br><span class="src">${esc(s.korean_name.note)}</span>` : ""}`,
+          ],
+        ]
+      : []),
     [
       "영문 일반명",
       esc(
@@ -3454,7 +3471,7 @@ ${doc.text}`;
       .filter((x) => (g.toxicant_ids || []).includes(x.id))
       .map((x) => x.name)
       .join(", ");
-    return `${legend()}<div class="cols"><div class="card from-paper"><h3>Exposure design ${SB}</h3>${kv(
+    return `${legend()}<div class="cols exposure-cols"><div class="card from-paper"><h3>Exposure design ${SB}</h3>${kv(
       [
         ["독성물질", esc(tox || "미보고")],
         ["노출경로", t(g.route)],
@@ -3473,8 +3490,8 @@ ${doc.text}`;
         ["회복기간", t(g.recovery_period)],
       ],
     )}</div>
-  ${(g.experiments || []).length ? `<div class="card from-paper"><h3>독립 실험·표본 구성 ${SB}</h3>${g.experiments.map((e) => `<p><b>${esc(e.id)} ${esc(e.label)}</b><br>시점: ${esc((e.durations || []).join(", "))} · 표본: ${esc(e.sample_size)}<br>${esc(e.pooling_note)} ${loc(e.source_page)}</p>`).join("")}</div>` : ""}
   <div class="card from-paper"><h3>Water quality ${SB}</h3>${conditionNotes(conditions, g.id)}${kv([["수온", t(g.water_temperature)], ["염분", t(g.salinity)], ["pH", t(g.ph)], ["용존산소", t(g.dissolved_oxygen)], ...(g.other_conditions || []).map((c) => [c.name, t(c.value)])])}</div></div>
+  ${(g.experiments || []).length ? `<div class="card from-paper"><h3>독립 실험·표본 구성 ${SB}</h3>${g.experiments.map((e) => `<p><b>${esc(e.id)} ${esc(e.label)}</b><br>시점: ${esc((e.durations || []).join(", "))} · 표본: ${esc(e.sample_size)}<br>${esc(e.pooling_note)} ${loc(e.source_page)}</p>`).join("")}</div>` : ""}
   <div class="card from-paper"><h3>Test organism ${SB}</h3><div class="orgrow"><div>${kv(
     [
       ["대상 생물", t(o.group)],
@@ -3505,7 +3522,7 @@ ${doc.text}`;
     return `${notices}<p class="note">${esc(conditions.notice)}</p>${used.length ? `<details><summary>최초 추출과 다른 항목 ${used.length}개 · 원문 검토 필요</summary>${used.map((row) => `<p><b>${esc(row.name || row.field)}</b>: ${esc(row.original_value)} → ${esc(row.table_value)}<br><span class="src">${esc(row.table_label)} ${loc(row.page)} · ${row.difference_type === "unit_conflict" ? "단위 불일치 · " : ""}${esc(row.reason || "표의 값·단위 채택")}</span></p>`).join("")}</details>` : ""}`;
   }
   const filtHead = (f, n, extra) =>
-    `<div class="filters"><select id="fcat" aria-label="지표 대분류"><option value="">모든 대분류</option>${CATS.map((c) => `<option ${f.cat === c ? "selected" : ""}>${c}</option>`).join("")}${extra ? `<option value="Prediction" ${f.cat === "Prediction" ? "selected" : ""}>Prediction (예측모형)</option>` : ""}</select><input id="fq" placeholder="지표·조직 검색" value="${esc(f.q)}" aria-label="지표 검색"><span class="note" style="color:var(--mut)">${n} · ▲ 증가 ▼ 감소 (대조군 대비) · 검증 상태: 모두 미검증</span></div>`;
+    `<div class="filters"><select id="fcat" aria-label="지표 대분류"><option value="">모든 대분류</option>${CATS.map((c) => `<option ${f.cat === c ? "selected" : ""}>${c}</option>`).join("")}${extra ? `<option value="Prediction" ${f.cat === "Prediction" ? "selected" : ""}>Prediction (예측모형)</option>` : ""}</select><input id="fq" placeholder="지표·조직 검색" value="${esc(f.q)}" aria-label="지표 검색"><span class="note" style="color:var(--mut)">${n} · ▲ 증가 ▼ 감소 (대조군 대비) · 검증 상태는 저장된 레코드 기준</span></div>`;
   function anaCard(d, x, shown) {
     return `<div class="card from-paper"><h3>${esc(x.method)} · ${esc(x.title)} <span class="ptype">${anaGroup(x)}</span></h3>${figBlock(d, figLabels(d, x.figure_table), shown)}${kv(
       [
@@ -3533,6 +3550,28 @@ ${doc.text}`;
   function statisticCell(row) {
     const stat = FishStatistics.describeRow(row);
     return `<b>${esc(stat.label)}</b><br>${esc(stat.valueText)}${stat.details ? `<br><span class="src">${esc(Array.isArray(stat.details) ? stat.details.join(" · ") : stat.details)}</span>` : ""}${stat.graphStatus ? `<br><span class="est">${esc(stat.graphStatusLabel || stat.graphStatus)}</span>` : ""}${(stat.warnings || []).map((w) => `<br><span class="nc-r">${esc(w)}</span>`).join("")}`;
+  }
+  // 기간별 경계만 표시합니다. 결과값과 행 순서는 원문 추출 상태로 유지합니다.
+  function periodRows(rows, columns, renderRow) {
+    const duration = (r) => {
+      const value = String(
+        r.duration_text ||
+          [r.duration_value, r.duration_unit]
+            .filter((x) => x != null && x !== "")
+            .join(" "),
+      ).trim();
+      return !value || /^(NR|NA|N\/A|–|-|미보고)$/i.test(value)
+        ? "기간 미보고"
+        : value;
+    };
+    const periods = rows.map(duration);
+    if (new Set(periods).size < 2) return rows.map(renderRow).join("");
+    return rows
+      .map(
+        (r, i) =>
+          `${i === 0 || periods[i] !== periods[i - 1] ? `<tr class="period-heading"><th colspan="${columns}" scope="rowgroup">노출기간 · ${esc(periods[i])}</th></tr>` : ""}${renderRow(r, i)}`,
+      )
+      .join("");
   }
   function tabRes(d, rows) {
     const secs = (d.results_sections || []).filter(
@@ -3574,7 +3613,7 @@ ${doc.text}`;
             String(r.section || "").startsWith(s.id + " "),
           );
           if (!rs.length && (f.cat || q)) return "";
-          return `<div class="card from-paper"><h3>${esc(s.id)} ${esc(s.title)}</h3>${figBlock(d, [...(s.figures || []), ...(s.tables || [])])}${rs.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Endpoint</th><th>대분류</th><th>Tissue</th><th>Dose</th><th>Duration</th><th>통계량·값 (n)</th><th>Response</th><th>Significance</th><th>근거</th></tr></thead><tbody>${rs.map((r) => `<tr><td>${esc(r.endpoint_std || r.endpoint)}</td><td>${esc(r.endpoint_category)}</td><td>${esc(r.tissue)}</td><td class="num">${esc(r.concentration_text || [r.concentration_value, r.concentration_unit].join(" "))}</td><td class="num">${esc(r.duration_text || [r.duration_value, r.duration_unit].join(" "))}</td><td class="num">${statisticCell(r)}</td><td>${resp(r.response)}</td><td>${esc(r.significance)}</td><td title="${esc(r.source_text)}">${loc(r.source_page, r.source_line)}${r.figure_table ? `<br><span class="src">${esc(r.figure_table)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">${(d.meta?.failed_sections || []).includes(s.id) ? "이 소제목은 추출에 실패했습니다." : "추출된 결과가 없습니다."}</p>`}</div>`;
+          return `<div class="card from-paper"><h3>${esc(s.id)} ${esc(s.title)}</h3>${figBlock(d, [...(s.figures || []), ...(s.tables || [])])}${rs.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Endpoint</th><th>대분류</th><th>Tissue</th><th>Dose</th><th>Duration</th><th>통계량·값 (n)</th><th>Response</th><th>Significance</th><th>근거</th></tr></thead><tbody>${periodRows(rs, 9, (r) => `<tr><td>${esc(r.endpoint_std || r.endpoint)}</td><td>${esc(r.endpoint_category)}</td><td>${esc(r.tissue)}</td><td class="num">${esc(r.concentration_text || [r.concentration_value, r.concentration_unit].join(" "))}</td><td class="num">${esc(r.duration_text || [r.duration_value, r.duration_unit].join(" "))}</td><td class="num">${statisticCell(r)}</td><td>${resp(r.response)}</td><td>${esc(r.significance)}</td><td title="${esc(r.source_text)}">${loc(r.source_page, r.source_line)}${r.figure_table ? `<br><span class="src">${esc(r.figure_table)}</span>` : ""}</td></tr>`)}</tbody></table></div>` : `<p class="note">${(d.meta?.failed_sections || []).includes(s.id) ? "이 소제목은 추출에 실패했습니다." : "추출된 결과가 없습니다."}</p>`}</div>`;
         })
         .join("")
     );
@@ -3633,7 +3672,7 @@ ${doc.text}`;
         )
         .filter(Boolean)
         .join(", ") || "미보고";
-    return `${legend()}<div class="filters"><input id="sq" placeholder="연구·물질·생물 검색" value="${esc(S.sq)}" aria-label="인용 연구 검색"><span class="note" style="color:var(--mut)">${ss.length}건 · 범위: 리뷰의 표 + 본문에 결과가 구체적으로 적힌 연구 · 검증 상태: 모두 미검증</span></div>
+    return `${legend()}<div class="filters"><input id="sq" placeholder="연구·물질·생물 검색" value="${esc(S.sq)}" aria-label="인용 연구 검색"><span class="note" style="color:var(--mut)">${ss.length}건 · 범위: 리뷰의 표 + 본문에 결과가 구체적으로 적힌 연구 · 검증 상태는 저장된 레코드 기준</span></div>
   <div class="card from-paper"><h3>Reviewed studies ${SB}</h3>${
     ss.length
       ? `<div class="scroll"><table class="stack"><thead><tr><th>ID</th><th>인용</th><th>저자·연도</th><th>제목 / DOI</th><th>독성물질</th><th>입자 (미세플라스틱)</th><th>생물종</th><th>노출</th><th>수질</th><th>조직</th><th>근거</th></tr></thead><tbody>${ss
@@ -3647,10 +3686,31 @@ ${doc.text}`;
   <p class="grouph">생물종 정보 · ${orgs.length}종</p>
   ${orgs.map((n) => `<details class="card"><summary>${sci(n)} ${externalMap("species", d)[nameKey(n)] ? `<span class="tag e">외부 DB 있음</span>` : `<span class="tag">외부 DB 없음</span>`}</summary><div class="orgrow" style="margin-top:10px"><div>${speciesCard(n, d)}</div>${photoFig(n, d)}</div></details>`).join("") || `<p class="note">생물종이 없습니다.</p>`}`;
   }
+  // 연구 ID 원본은 보존하고 엄격히 대조한 연결과 확인할 후보를 별도로 표시합니다.
+  function reviewStudyCell(row, studies) {
+    const audit = FishReviewLinks.auditRow(row, studies);
+    const primary = audit.resolved_ids.some((id) =>
+      origOf((studies || []).find((study) => study.id === id)?.reference_doi),
+    );
+    const resolved = audit.resolved_ids.length
+      ? `연결 필드 일치: ${esc(audit.resolved_ids.join(", "))}`
+      : esc(audit.status_label);
+    return `${resolved}${primary ? `<br><span class="tag ok">원저 있음</span>` : ""}<br><span class="src">${esc(row.ref || "리뷰 저자 종합")}</span>${audit.requires_review ? `<details><summary class="nc-r">연결 확인 필요</summary>${audit.warnings.map((w) => `<p class="src">${esc(w.message)}${w.study_ids.length ? " (" + esc(w.study_ids.join(", ")) + ")" : ""}</p>`).join("")}<p class="src">원본 ID: ${esc(J(audit.original_study_ids) || "없음")}<br>대조 후보: ${esc(audit.candidate_ids.join(", ") || "없음")}</p></details>` : ""}`;
+  }
+  function reviewLinkCard(d, rows) {
+    if (!isRev(d)) return "";
+    const audit = FishReviewLinks.audit(d, rows);
+    return `<details class="card"><summary><strong>리뷰 연구 연결 검사 · 확인할 행 ${audit.summary.requires_review}개</strong></summary><p class="note2">절·인용·물질·생물 필드를 대조한 자동 검사입니다. 필드 일치는 원문 정확도나 전문가 검증 완료를 뜻하지 않습니다. 원본 ID와 검증 상태는 보존합니다.</p>${audit.rows
+      .filter((r) => r.requires_review)
+      .map(
+        (r) =>
+          `<p><b>현재 표시 결과 ${r.row_index + 1}행</b> · ${esc(r.status_label)}<br><span class="src">원본 ${esc(J(r.original_study_ids) || "없음")} → 일치 ${esc(r.resolved_ids.join(", ") || "미확정")} · 후보 ${esc(r.candidate_ids.join(", ") || "없음")}<br>${r.warnings.map((w) => esc(w.message)).join(" ")}</span></p>`,
+      )
+      .join("")}</details>`;
+  }
   function tabResRev(d, rows) {
     const f = S.filt,
-      q = f.q.toLowerCase(),
-      st = Object.fromEntries((d.reviewed_studies || []).map((s) => [s.id, s]));
+      q = f.q.toLowerCase();
     const mine = rows.filter(
       (r) =>
         (!f.cat || r.endpoint_category === f.cat) &&
@@ -3664,10 +3724,11 @@ ${doc.text}`;
       `<span class="tag${e === "Secondary evidence" ? "" : " m"}">${esc(e || "–")}</span>`;
     return (
       filtHead(f, mine.length + "행", false) +
+      reviewLinkCard(d, mine) +
       `<div class="card from-paper"><h3>Toxicological responses (리뷰) ${SB}</h3>${figBlock(
         d,
         [...(d.figures || []), ...(d.tables || [])].map((x) => x.label),
-      )}${mine.length ? `<div class="scroll"><table class="stack"><thead><tr><th>연구</th><th>생물종</th><th>Endpoint</th><th>대분류</th><th>Tissue</th><th>Dose</th><th>Duration</th><th>Response</th><th>정량 결과</th><th>기전</th><th>근거 유형</th><th>근거</th></tr></thead><tbody>${mine.map((r) => `<tr><td>${esc((r.study_ids || []).join(", ") || "–")}<br><span class="src">${esc(r.ref || "리뷰 저자 종합")}</span>${r.link_status === "unclear" ? `<br><span class="tag m">연결 미확인</span>` : ""}${(r.study_ids || []).some((i) => origOf(st[i]?.reference_doi)) ? `<br><span class="tag ok">원저 있음</span>` : ""}</td><td>${sci(r.scientific_name_reported)}</td><td>${esc(r.endpoint_std || r.endpoint)}</td><td>${esc(r.endpoint_category)}</td><td>${esc(r.tissue)}</td><td>${esc(r.concentration_text)}</td><td>${esc(r.duration_text)}</td><td>${resp(r.response)}</td><td>${esc(r.quantitative_result)}</td><td>${esc(r.toxicity_mechanism)}</td><td>${evTag(r.evidence_type)}</td><td title="${esc(r.source_text)}">${loc(r.source_page, r.source_line)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">결과 행이 없습니다.</p>`}</div>`
+      )}${mine.length ? `<div class="scroll"><table class="stack"><thead><tr><th>연구</th><th>생물종</th><th>Endpoint</th><th>대분류</th><th>Tissue</th><th>Dose</th><th>Duration</th><th>Response</th><th>정량 결과</th><th>기전</th><th>근거 유형</th><th>근거</th></tr></thead><tbody>${periodRows(mine, 12, (r) => `<tr><td>${reviewStudyCell(r, d.reviewed_studies)}</td><td>${sci(r.scientific_name_reported)}</td><td>${esc(r.endpoint_std || r.endpoint)}</td><td>${esc(r.endpoint_category)}</td><td>${esc(r.tissue)}</td><td>${esc(r.concentration_text)}</td><td>${esc(r.duration_text)}</td><td>${resp(r.response)}</td><td>${esc(r.quantitative_result)}</td><td>${esc(r.toxicity_mechanism)}</td><td>${evTag(r.evidence_type)}</td><td title="${esc(r.source_text)}">${loc(r.source_page, r.source_line)}</td></tr>`)}</tbody></table></div>` : `<p class="note">결과 행이 없습니다.</p>`}</div>`
     );
   }
   function tabFnd(d) {
@@ -3735,7 +3796,7 @@ ${doc.text}`;
         "표준학명 " + s.accepted_scientific_name,
       ]);
     const all = [...ent, ...stu, ...res, ...db, ...sp];
-    return `${sourceAuditCard(d, rows)}<div class="card"><h3>Source evidence · ${all.length}건</h3><div class="scroll"><table class="stack"><thead><tr><th>대상</th><th>항목</th><th>쪽</th><th>줄</th><th>Fig/Table</th><th>출처</th><th>근거 문장</th></tr></thead><tbody>${all.map((r) => `<tr>${r.map((c, i) => `<td class="${i === 2 || i === 3 ? "num" : ""}">${i === 5 && /외부|PubChem|WoRMS/.test(String(c)) ? `<span class="tag e">${esc(c)}</span>` : esc(c ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+    return `${sourceAuditCard(d, rows)}${reviewLinkCard(d, rows)}<div class="card"><h3>Source evidence · ${all.length}건</h3><div class="scroll"><table class="stack"><thead><tr><th>대상</th><th>항목</th><th>쪽</th><th>줄</th><th>Fig/Table</th><th>출처</th><th>근거 문장</th></tr></thead><tbody>${all.map((r) => `<tr>${r.map((c, i) => `<td class="${i === 2 || i === 3 ? "num" : ""}">${i === 5 && /외부|PubChem|WoRMS/.test(String(c)) ? `<span class="tag e">${esc(c)}</span>` : esc(c ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
   }
   /* ---------- 내보내기 ---------- */
   async function allData() {
@@ -5116,6 +5177,93 @@ ${doc.text}`;
       ...row,
       ...Array(tableWidth - row.length).fill(""),
     ]);
+    // 대표 사진과 외부 한국명은 논문 원본 이름·사진으로 오해하지 않도록 별도 시트에 저장합니다.
+    T["Species media"] = [
+      [
+        "paper_id",
+        "scientific_name_reported",
+        "korean_name_external",
+        "name_source",
+        "name_source_url",
+        "matched_scientific_name",
+        "photo_url",
+        "photo_author",
+        "photo_credit",
+        "photo_license",
+        "photo_license_url",
+        "photo_source",
+        "photo_page",
+        "selection_basis",
+        "identity_source_url",
+        "fetched",
+      ],
+    ];
+    for (const { p, d } of all) {
+      const names = new Set(
+        [
+          ...(d.organisms || []).map((o) => o.scientific_name),
+          ...(d.reviewed_studies || []).map((r) => r.scientific_name_reported),
+        ].filter(Boolean),
+      );
+      for (const name of names) {
+        const s = externalMap("species", d)[nameKey(name)];
+        if (!s?.photo && !s?.korean_name) continue;
+        const ph = s.photo || {},
+          ko = s.korean_name || {};
+        T["Species media"].push([
+          p.id,
+          name,
+          ko.name || "",
+          ko.source || "",
+          ko.source_url || "",
+          ko.matched_scientific_name || "",
+          ph.url || "",
+          ph.author || "",
+          ph.credit || "",
+          ph.license || "",
+          ph.license_url || "",
+          ph.source || "",
+          ph.page || "",
+          ph.selection_basis || "",
+          ph.identity_source_url || "",
+          s.fetched || "",
+        ]);
+      }
+    }
+    T["Review link audit"] = [
+      [
+        "paper_id",
+        "result_row",
+        "audit_version",
+        "status",
+        "original_study_ids",
+        "resolved_study_ids",
+        "candidate_study_ids",
+        "rejected_json",
+        "warnings_json",
+        "requires_review",
+        "original_verification_status",
+        "derived_human_verified",
+      ],
+    ];
+    for (const { p, d, rows } of all) {
+      if (!isRev(d)) continue;
+      for (const r of FishReviewLinks.audit(d, rows).rows)
+        T["Review link audit"].push([
+          p.id,
+          r.row_index + 1,
+          r.version,
+          r.status,
+          J(r.original_study_ids),
+          J(r.resolved_ids),
+          J(r.candidate_ids),
+          JSON.stringify(r.rejected),
+          JSON.stringify(r.warnings),
+          r.requires_review,
+          J(r.original_verification_status),
+          false,
+        ]);
+    }
     return T;
   }
   async function exportXlsx() {
@@ -5192,6 +5340,9 @@ ${doc.text}`;
             ...d,
             condition_reconciliation: FishConditions.resolve(d),
             source_audit: sourceAudit(d, rows),
+            ...(isRev(d)
+              ? { review_link_audit: FishReviewLinks.audit(d, rows) }
+              : {}),
             results: rows,
           })),
         },

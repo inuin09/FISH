@@ -86,6 +86,7 @@ test("static allowlist refuses environment, server source, traversal, and git fi
   assert.equal((await fetch(base + "/app.js", { method: "HEAD" })).status, 200);
   assert.equal((await fetch(base + "/conditions.js")).status, 200);
   assert.equal((await fetch(base + "/source-audit.js")).status, 200);
+  assert.equal((await fetch(base + "/review-links.js")).status, 200);
 });
 
 test("auth is mandatory even without browser Origin, and unconfigured token fails closed", async (t) => {

@@ -10,6 +10,6 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "test": "node --test",
-    "check": "node --check source-audit.js && node --check conditions.js && node --check extraction.js && node --check statistics.js && node --check figures.js && node --check app.js && node --check client.js && node --check server/index.mjs"
+    "check": "node --check review-links.js && node --check source-audit.js && node --check conditions.js && node --check extraction.js && node --check statistics.js && node --check figures.js && node --check app.js && node --check client.js && node --check server/index.mjs"
   }
 }
