@@ -11,6 +11,65 @@ vm.runInContext(
 const stats = context.FishStatistics;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
+test("body prompt distinguishes missing request images from enabled overall graph reading", () => {
+  const prompt = stats.promptInstructions({
+    withImages: false,
+    graphRequested: true,
+    separateFigureStage: true,
+  });
+  assert.match(prompt, /전체 논문 작업의 그래프 수치 판독 옵션은 활성화/);
+  assert.match(prompt, /현재 본문 추출 요청에 그래프 이미지가 제공되지 않아/);
+  assert.match(prompt, /별도 그림 단계에서 Graph readings를 추출하도록 설정/);
+  assert.match(prompt, /별도 단계가 완료됐다고 미리 단정하지도 않는다/);
+  const disabled = stats.promptInstructions({ graphRequested: false });
+  assert.match(disabled, /옵션은 비활성화/);
+  assert.doesNotMatch(
+    disabled,
+    /별도 그림 단계에서 Graph readings를 추출하도록 설정/,
+  );
+  const unknown = stats.promptInstructions({ withImages: true });
+  assert.match(unknown, /옵션 상태는 이 요청만으로 추정하지 않는다/);
+  assert.doesNotMatch(
+    unknown,
+    /현재 본문 추출 요청에 그래프 이미지가 제공되지 않아/,
+  );
+});
+
+test("separate graph stage counts never make a qualitative Results row numerical", () => {
+  const row = {
+    statistic_type: "qualitative",
+    value_source: "text",
+    graph_reading_status: "qualitative_only",
+    graph_reading_requested: true,
+    graph_uncertainty: "그래프 수치 판독은 요청되지 않았음",
+  };
+  const figures = [
+    {
+      label: "Fig. 2",
+      canOpen: true,
+      rows: [
+        { reading_status: "numerical_estimate", mean: 0 },
+        { reading_status: "numerical_estimate", n: 8 },
+        { reading_status: "unreadable", mean: "" },
+      ],
+    },
+  ];
+  const before = JSON.stringify({ row, figures });
+  const view = stats.graphStageContext(row, figures);
+  assert.equal(view.total, 3);
+  assert.equal(view.numerical, 1);
+  assert.equal(view.resultRowHasNumber, false);
+  assert.match(view.note, /개별 행과 자동 대응하거나 검증한 값은 아닙니다/);
+  assert.equal(row.graph_reading_status, "qualitative_only");
+  assert.equal(row.mean, undefined);
+  assert.equal(JSON.stringify({ row, figures }), before);
+  assert.equal(stats.graphStageContext(row, []), null);
+  assert.equal(
+    stats.graphStageContext(row, [{ label: "Fig. 2", rows: [] }]),
+    null,
+  );
+});
+
 test("legacy fold values move out of mean without changing source data or direction", () => {
   const raw = Object.freeze({
     mean: "2.6",

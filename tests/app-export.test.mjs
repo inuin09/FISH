@@ -68,7 +68,7 @@ function harness(workspace) {
   vm.runInContext(reviewLinksSource, context);
   vm.runInContext(
     appSource.slice(0, appSource.indexOf(marker)) +
-      "\n globalThis.__app = {S,hydrate,tables,exportCsv,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc,externalLookupCard,periodRows,reviewStudyCell,reviewLinkCard};\n}",
+      "\n globalThis.__app = {S,hydrate,tables,exportCsv,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc,externalLookupCard,periodRows,reviewStudyCell,reviewLinkCard,graphStageNote,statisticCell};\n}",
     context,
   );
   const app = context.__app;
@@ -1436,4 +1436,97 @@ test("외부 한국명과 사진 출처는 논문 일반명을 바꾸지 않고 
     /한국명 \(외부 자료\)/,
   );
   assert.match(app.photoFig(name, w.data["test-paper"]), /사진 선택 기준/);
+});
+
+test("Results shows only cited figure-stage records without changing raw values or 64 export columns", () => {
+  const w = minimalWorkspace(),
+    d = w.data["test-paper"];
+  d.figures = [{ label: "Fig. 1" }, { label: "Fig. 2" }];
+  const figure = (label, values) => ({
+    label,
+    keep: true,
+    url: "https://example.org/figure.png",
+    structure: {
+      panels: [
+        {
+          id: "A",
+          plot_type: "bar",
+          statistic_type: "mean",
+          statistic_evidence: "Bars show means.",
+          series: [
+            {
+              label: "Treatment",
+              points: values.map((mean, i) => ({ x: i, mean })),
+            },
+          ],
+        },
+      ],
+    },
+  });
+  d.figimgs = [figure("Fig. 1", [1, 2]), figure("Fig. 2", [3])];
+  const row = w.rows["test-paper"][0];
+  Object.assign(row, {
+    statistic_type: "qualitative",
+    mean: "",
+    value: "",
+    value_source: "text",
+    figure_table: "Fig. 2A",
+    graph_reading_requested: true,
+    graph_uncertainty: "그래프 수치 판독은 요청되지 않았음",
+  });
+  const before = JSON.stringify(w),
+    app = harness(w);
+  const html = app.statisticCell(row, d);
+  assert.match(html, /별도 Fig\. 2 판독 1개 보기/);
+  assert.match(html, /정성 결과/);
+  assert.match(html, /<details><summary class="src">저장된 판독 설명/);
+  assert.doesNotMatch(html, /<details open/);
+  assert.match(html, /data-fig="Fig\. 2"/);
+  assert.doesNotMatch(html, /data-fig="Fig\. 1"/);
+  assert.match(html, /그래프 수치 판독은 요청되지 않았음/);
+  assert.match(
+    html,
+    /전체 작업의 그래프 판독 여부는 위의 별도 판독 기록과 구분/,
+  );
+  assert.match(app.graphStageNote(d), /이 논문의 별도 그림 판독 3개/);
+  assert.equal(app.graphStageNote(d, { ...row, figure_table: "Table 2" }), "");
+  assert.equal(app.graphStageNote({ figimgs: [] }, row), "");
+  const exported = app.tables(allRows(app));
+  assert.equal(exported.Results[0].length, 64);
+  assert.equal(
+    cell(exported.Results, "graph_uncertainty"),
+    row.graph_uncertainty,
+  );
+  assert.equal(cell(exported.Results, "mean"), "");
+  assert.equal(JSON.stringify(w), before);
+  d.figimgs[1].keep = false;
+  const unavailableImage = app.graphStageNote(d, row);
+  assert.match(unavailableImage, /Excel Graph readings 참조/);
+  assert.doesNotMatch(unavailableImage, /data-fig=/);
+});
+
+test("KOSIS unreviewed species mapping is distinct from missing credentials and configuration errors", () => {
+  const w = minimalWorkspace(),
+    app = harness(w);
+  const mapping = {
+    provider: "KOSIS",
+    status: "not_configured",
+    credential_configured: true,
+    reason: "이 학명과 KOSIS 품종군의 대응은 아직 검토되지 않았습니다.",
+  };
+  const before = JSON.stringify(mapping);
+  const html = app.externalLookupCard({ external_lookups: [mapping] });
+  assert.match(html, /종 연결 미검토 1건/);
+  assert.match(html, /<td>종 연결 미검토<\/td>/);
+  assert.doesNotMatch(html, /설정 필요/);
+  for (const record of [
+    { ...mapping, credential_configured: false },
+    { ...mapping, reason: "KOSIS_SPECIES_MAP_JSON 형식을 확인하세요." },
+    { ...mapping, provider: "Other API" },
+  ])
+    assert.match(
+      app.externalLookupCard({ external_lookups: [record] }),
+      /설정 필요/,
+    );
+  assert.equal(JSON.stringify(mapping), before);
 });

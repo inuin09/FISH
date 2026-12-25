@@ -409,6 +409,32 @@
         .length,
     };
   }
+  // 본문 Results와 별도 그림 판독은 서로 다른 레코드입니다. 표시할 개수만 계산합니다.
+  // 관련 그림 선택은 호출자가 맡으며, 수치나 검증 상태를 Results 행으로 옮기지 않습니다.
+  function graphStageContext(row, figureReadings = []) {
+    const figures = figureReadings
+      .filter((figure) => Array.isArray(figure.rows) && figure.rows.length)
+      .map((figure) => ({
+        label: figure.label,
+        total: figure.rows.length,
+        numerical: figure.rows.filter(
+          (point) =>
+            point.reading_status === "numerical_estimate" &&
+            QUANTITIES.some((key) => isNumeric(point[key])),
+        ).length,
+        canOpen: figure.canOpen === true,
+      }));
+    if (!figures.length) return null;
+    return {
+      figures,
+      total: figures.reduce((sum, figure) => sum + figure.total, 0),
+      numerical: figures.reduce((sum, figure) => sum + figure.numerical, 0),
+      resultRowHasNumber: row
+        ? QUANTITIES.some((key) => isNumeric(row[key]))
+        : null,
+      note: "Graph readings에 따로 저장된 그림 단위 기록입니다. Results의 개별 행과 자동 대응하거나 검증한 값은 아닙니다.",
+    };
+  }
   const rowSchema = Object.freeze({
     statistic_type:
       "mean|median|fold_change|percent|range|point_estimate|qualitative|unknown",
@@ -441,8 +467,24 @@
     evidence_conflict: false,
     conflict_details: [],
   });
-  function promptInstructions({ withImages = false } = {}) {
-    return `통계 추출 규칙 v2:\n- mean에는 원문·표·범례가 평균이라고 명시한 값만 쓴다. 중앙값은 median, 배수 변화는 fold_change와 value, 백분율은 percent와 value, 범위는 range_min/range_max에 분리한다. 통계 유형이 불명확하면 unknown이다.\n- 2.6-fold decrease는 value=2.6, comparison_direction=decrease로 기록한다. 임의로 역수나 평균을 계산하지 않는다. 비교 기준을 comparison_reference에 원문대로 적는다.\n- 상자그림은 범례에서 중앙선·상자·수염의 정의를 확인하고 median/q1/q3/whisker_low/whisker_high를 별도 기록한다. 수염을 min/max로 간주하거나 SD/SE로 변환하지 않는다.\n- 없는 수치, SD, SE, n을 만들지 말고 빈 문자열로 둔다. 0은 유효한 값이다. n과 유의성만 확인한 경우 수치 판독 성공이 아니다.\n- graph_reading_status=numerical은 그래프에서 실제 결과값을 읽은 경우에만 사용한다. 정성·유의성만 읽으면 qualitative_only, 수치 판독이 불가능하면 unreadable이다. 추정 수치에는 graph_uncertainty, graph_details의 축 단위·선형/로그·패널·한계를 적는다.\n- evidence_sources는 [{source_type:'text|table|graph',source_page:'',figure_table:'',source_text:'짧은 원문 근거',endpoint:'',duration_value:'',comparison_reference:'',significance:'',value:'',median:''}] 형식으로 근거를 분리한다. 본문과 그림이 다르면 양쪽을 보존하고 evidence_conflict=true와 conflict_details에 차이를 적는다. 모델 판단을 검증 완료로 표시하지 않는다.\n- ${withImages ? "제공된 이미지의 축·범례가 식별되는 경우에만 수치를 판독한다. 불명확하면 값은 비워 둔다." : "이번 요청에는 그래프 이미지가 없으므로 그래프 좌표를 새로 판독하지 않는다. 본문·표의 수치와 정성적인 그림 언급만 사용한다."}`;
+  function promptInstructions({
+    withImages = false,
+    graphRequested,
+    separateFigureStage = false,
+  } = {}) {
+    const stage = [
+      "현재 본문 추출 요청과 전체 논문 작업의 그래프 옵션을 구분한다.",
+      typeof graphRequested === "boolean"
+        ? `전체 논문 작업의 그래프 수치 판독 옵션은 ${graphRequested ? "활성화" : "비활성화"}되어 있다.`
+        : "전체 논문 작업의 그래프 옵션 상태는 이 요청만으로 추정하지 않는다.",
+      graphRequested && separateFigureStage
+        ? "별도 그림 단계에서 Graph readings를 추출하도록 설정되어 있다. 이 본문 요청에 그림 수치를 쓰지 않았다는 이유로 전체 그래프 판독이 미요청·실패했다고 기록하지 않는다. 별도 단계가 완료됐다고 미리 단정하지도 않는다."
+        : "다른 추출 단계의 실행 여부나 완료 상태를 이 요청의 결과만으로 단정하지 않는다.",
+      !withImages
+        ? 'graph_uncertainty나 missing_reason에 이미지 제약을 쓸 때는 "현재 본문 추출 요청에 그래프 이미지가 제공되지 않아 좌표를 판독하지 않음"처럼 현재 요청 범위만 설명한다.'
+        : "현재 요청에 제공된 이미지 범위와 여기서 실제 확인한 근거만 설명한다.",
+    ].join(" ");
+    return `통계 추출 규칙 v2:\n- mean에는 원문·표·범례가 평균이라고 명시한 값만 쓴다. 중앙값은 median, 배수 변화는 fold_change와 value, 백분율은 percent와 value, 범위는 range_min/range_max에 분리한다. 통계 유형이 불명확하면 unknown이다.\n- 2.6-fold decrease는 value=2.6, comparison_direction=decrease로 기록한다. 임의로 역수나 평균을 계산하지 않는다. 비교 기준을 comparison_reference에 원문대로 적는다.\n- 상자그림은 범례에서 중앙선·상자·수염의 정의를 확인하고 median/q1/q3/whisker_low/whisker_high를 별도 기록한다. 수염을 min/max로 간주하거나 SD/SE로 변환하지 않는다.\n- 없는 수치, SD, SE, n을 만들지 말고 빈 문자열로 둔다. 0은 유효한 값이다. n과 유의성만 확인한 경우 수치 판독 성공이 아니다.\n- graph_reading_status=numerical은 그래프에서 실제 결과값을 읽은 경우에만 사용한다. 정성·유의성만 읽으면 qualitative_only, 수치 판독이 불가능하면 unreadable이다. 추정 수치에는 graph_uncertainty, graph_details의 축 단위·선형/로그·패널·한계를 적는다.\n- evidence_sources는 [{source_type:'text|table|graph',source_page:'',figure_table:'',source_text:'짧은 원문 근거',endpoint:'',duration_value:'',comparison_reference:'',significance:'',value:'',median:''}] 형식으로 근거를 분리한다. 본문과 그림이 다르면 양쪽을 보존하고 evidence_conflict=true와 conflict_details에 차이를 적는다. 모델 판단을 검증 완료로 표시하지 않는다.\n- ${withImages ? "제공된 이미지의 축·범례가 식별되는 경우에만 수치를 판독한다. 불명확하면 값은 비워 둔다." : "이번 요청에는 그래프 이미지가 없으므로 그래프 좌표를 새로 판독하지 않는다. 본문·표의 수치와 정성적인 그림 언급만 사용한다."}\n- ${stage}`;
   }
   return {
     VERSION,
@@ -455,6 +497,7 @@
     exportColumns,
     exportValues,
     summarizeRows,
+    graphStageContext,
     isNumeric,
   };
 });

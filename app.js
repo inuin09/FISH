@@ -1,4 +1,5 @@
 {
+  const PROMPT_VERSION = "fish-openai-v6.1";
   const $ = (id) => document.getElementById(id);
   const esc = (v) =>
     String(v ?? "").replace(
@@ -1441,7 +1442,7 @@ ${sec.part === "table" ? `This task covers ONLY ${sec.target_table}. Extract all
 - Toxicokinetic / toxicodynamic metrics use statistic_type "estimate", value and value_unit, unless the source explicitly reports a mean.
 - ${withImg ? ($("figs").checked ? "Inspect figures for statistic definitions and significance. Dedicated figure extraction IS enabled: point-by-point numeric readings go into Graph readings separately. Keep Results focused on reported text/table values and endpoint findings; do not duplicate all plot points." : "Dedicated figure extraction is disabled. Read graph values in these Results rows where legible, using median/quartiles for boxplots and mean only when explicitly defined. Mark value_source graph_estimate and record uncertainty. Leave unreadable values empty.") : 'If a value appears only in a figure, leave its numeric fields empty and record the textual response/significance with missing_reason "그래프로만 제시".'}
 - Compare the Results text, figure symbols/captions and Discussion. If they disagree about the same finding, preserve both source statements in evidence_sources, set evidence_conflict and explain in Korean. Do not choose one silently. A caption significance symbol does not establish an exact p value.
-${FishStatistics.promptInstructions({ withImages: withImg })}
+${FishStatistics.promptInstructions({ withImages: withImg, graphRequested: $("graph").checked, separateFigureStage: $("figs").checked && $("graph").checked })}
 
 ARTICLE TEXT:
 ${doc.text}`;
@@ -1837,7 +1838,7 @@ ${doc.text}`;
       const recoveryHistory = [];
       const currentRun = () => ({
         started_at: started,
-        prompt_version: "fish-openai-v6",
+        prompt_version: PROMPT_VERSION,
         context_mode: $("focused").checked ? "focused-pages" : "full-text",
         graph_reading: !!images_used(withImg, limits),
         statistics_version: FishStatistics.VERSION,
@@ -1894,7 +1895,7 @@ ${doc.text}`;
             )
           : {
               provider: "openai",
-              prompt_version: "fish-openai-v6",
+              prompt_version: PROMPT_VERSION,
               statistics_version: FishStatistics.VERSION,
               figure_version: FishFigures.VERSION,
               file_sha256: fingerprint,
@@ -2023,7 +2024,7 @@ ${doc.text}`;
                     ...r,
                     section: `${sec.id} ${sec.title}`,
                     extraction_task: sec.task_id,
-                    extraction_prompt_version: "fish-openai-v6",
+                    extraction_prompt_version: PROMPT_VERSION,
                   },
                   { graphRequested: withImg },
                 ),
@@ -2085,7 +2086,7 @@ ${doc.text}`;
                           : "Integrated"),
                       section: `${sec.id} ${sec.title}`,
                       extraction_task: sec.task_id,
-                      extraction_prompt_version: "fish-openai-v6",
+                      extraction_prompt_version: PROMPT_VERSION,
                     }),
                 );
               else
@@ -2101,7 +2102,7 @@ ${doc.text}`;
                       {
                         ...r,
                         extraction_task: sec.task_id,
-                        extraction_prompt_version: "fish-openai-v6",
+                        extraction_prompt_version: PROMPT_VERSION,
                         extracted_at: started,
                         graph_reading_requested: withImg,
                         evidence_type: "Primary evidence",
@@ -2905,16 +2906,24 @@ ${doc.text}`;
       manual_check_required: "원문 확인 필요",
       partial: "일부 자료 연결",
     };
+    // API 키 누락과 학명–통계 품종군의 미검토 연결을 구분합니다. 원래 status는 유지합니다.
+    const statusLabel = (record) =>
+      record.provider === "KOSIS" &&
+      record.status === "not_configured" &&
+      record.credential_configured === true &&
+      /학명.*품종군.*대응.*검토되지/.test(record.reason || "")
+        ? "종 연결 미검토"
+        : statuses[record.status] || record.status || "상태 미기록";
     // 첫 화면에서는 요약만 보여 주고, 세부 조회 결과는 사용자가 펼쳐 확인합니다.
     const counts = new Map();
     for (const record of d.external_lookups) {
-      const label = statuses[record.status] || record.status || "상태 미기록";
+      const label = statusLabel(record);
       counts.set(label, (counts.get(label) || 0) + 1);
     }
     const summary = [...counts]
       .map(([label, count]) => `${label} ${count}건`)
       .join(" · ");
-    return `<details class="card from-ext lookup-log"><summary><strong>외부 DB 조회 기록 · ${d.external_lookups.length}건</strong><span class="src lookup-summary">${esc(summary)}</span></summary><div class="scroll"><table><thead><tr><th>출처</th><th>조회 대상</th><th>상태</th><th>설명</th></tr></thead><tbody>${d.external_lookups.map((r) => `<tr><td>${esc(r.provider || r.source || "")}</td><td>${esc(r.query || r.name || r.cas || "")}</td><td>${esc(statuses[r.status] || r.status)}</td><td>${esc(r.reason || r.message || r.note || r.error || "")}${(r.source_url || r.url) && /^https?:\/\//.test(r.source_url || r.url) ? ` <a href="${esc(r.source_url || r.url)}" target="_blank" rel="noopener noreferrer">출처</a>` : ""}</td></tr>`).join("")}</tbody></table></div><p class="note2">일치 자료가 없거나 조회에 실패했다는 결과는 안전·비규제를 의미하지 않습니다. 논문 원문과 외부 조회 자료는 분리해 보관합니다.</p></details>`;
+    return `<details class="card from-ext lookup-log"><summary><strong>외부 DB 조회 기록 · ${d.external_lookups.length}건</strong><span class="src lookup-summary">${esc(summary)}</span></summary><div class="scroll"><table><thead><tr><th>출처</th><th>조회 대상</th><th>상태</th><th>설명</th></tr></thead><tbody>${d.external_lookups.map((r) => `<tr><td>${esc(r.provider || r.source || "")}</td><td>${esc(r.query || r.name || r.cas || "")}</td><td>${esc(statusLabel(r))}</td><td>${esc(r.reason || r.message || r.note || r.error || "")}${(r.source_url || r.url) && /^https?:\/\//.test(r.source_url || r.url) ? ` <a href="${esc(r.source_url || r.url)}" target="_blank" rel="noopener noreferrer">출처</a>` : ""}</td></tr>`).join("")}</tbody></table></div><p class="note2">일치 자료가 없거나 조회에 실패했다는 결과는 안전·비규제를 의미하지 않습니다. 논문 원문과 외부 조회 자료는 분리해 보관합니다.</p></details>`;
   }
   const capOf = (d, f) =>
     f.caption ||
@@ -3491,7 +3500,7 @@ ${doc.text}`;
       ],
     )}</div>
   <div class="card from-paper"><h3>Water quality ${SB}</h3>${conditionNotes(conditions, g.id)}${kv([["수온", t(g.water_temperature)], ["염분", t(g.salinity)], ["pH", t(g.ph)], ["용존산소", t(g.dissolved_oxygen)], ...(g.other_conditions || []).map((c) => [c.name, t(c.value)])])}</div></div>
-  ${(g.experiments || []).length ? `<div class="card from-paper"><h3>독립 실험·표본 구성 ${SB}</h3>${g.experiments.map((e) => `<p><b>${esc(e.id)} ${esc(e.label)}</b><br>시점: ${esc((e.durations || []).join(", "))} · 표본: ${esc(e.sample_size)}<br>${esc(e.pooling_note)} ${loc(e.source_page)}</p>`).join("")}</div>` : ""}
+  ${(g.experiments || []).length ? `<div class="card from-paper"><h3>실험·관찰 시점 및 표본 구성 ${SB}</h3>${g.experiments.map((e) => `<p><b>${esc(e.id)} ${esc(e.label)}</b><br>시점: ${esc((e.durations || []).join(", "))} · 표본: ${esc(e.sample_size)}<br>${esc(e.pooling_note)} ${loc(e.source_page)}</p>`).join("")}</div>` : ""}
   <div class="card from-paper"><h3>Test organism ${SB}</h3><div class="orgrow"><div>${kv(
     [
       ["대상 생물", t(o.group)],
@@ -3547,9 +3556,43 @@ ${doc.text}`;
     )}</div>`;
   }
   // 원본 JSON은 보존하고 화면·Excel에서 통계량을 의미에 맞게 표시합니다.
-  function statisticCell(row) {
-    const stat = FishStatistics.describeRow(row);
-    return `<b>${esc(stat.label)}</b><br>${esc(stat.valueText)}${stat.details ? `<br><span class="src">${esc(Array.isArray(stat.details) ? stat.details.join(" · ") : stat.details)}</span>` : ""}${stat.graphStatus ? `<br><span class="est">${esc(stat.graphStatusLabel || stat.graphStatus)}</span>` : ""}${(stat.warnings || []).map((w) => `<br><span class="nc-r">${esc(w)}</span>`).join("")}`;
+  function graphStageNote(d, row) {
+    const labels = row ? figLabels(d, row.figure_table) : null;
+    const context = FishStatistics.graphStageContext(
+      row,
+      (d.figimgs || [])
+        .filter(
+          (figure) =>
+            figure.structure && (!labels || labels.includes(figure.label)),
+        )
+        .map((figure) => ({
+          label: figure.label,
+          canOpen: Boolean(figure.keep && figUrl(figure)),
+          rows: FishFigures.readingRows(figure.structure, {
+            label: figure.label,
+            page: figure.fig_page || figure.page,
+          }),
+        })),
+    );
+    if (!context) return "";
+    const links = context.figures
+      .map((figure) =>
+        figure.canOpen
+          ? `<button type="button" class="ref" data-fig="${esc(figure.label)}" title="그림 캡션과 별도 판독 기록 · 미검증">별도 ${esc(figure.label)} 판독 ${figure.total}개 보기</button>`
+          : `<span class="src">${esc(figure.label)} · Excel Graph readings 참조</span>`,
+      )
+      .join(" ");
+    if (row) return `<br><span class="graph-stage-note">${links}</span>`;
+    return `<p class="note2 graph-stage-note">이 논문의 별도 그림 판독 ${context.total}개 · 수치 추정 ${context.numerical}개 · 미검증.<br>${esc(context.note)}<br>${links}</p>`;
+  }
+  function statisticCell(row, d) {
+    const stat = FishStatistics.describeRow(row),
+      stage = d ? graphStageNote(d, row) : "",
+      storedNotes = stage
+        ? stat.details.filter((detail) => detail.startsWith("판독 불확실성:"))
+        : [],
+      details = stat.details.filter((detail) => !storedNotes.includes(detail));
+    return `<b>${esc(stat.label)}</b><br>${esc(stat.valueText)}${details.length ? `<br><span class="src">${esc(details.join(" · "))}</span>` : ""}${stat.graphStatus ? `<br><span class="est">이 결과 행: ${esc(stat.graphStatusLabel || stat.graphStatus)}</span>` : ""}${(stat.warnings || []).map((w) => `<br><span class="nc-r">${esc(w)}</span>`).join("")}${storedNotes.length ? `<details><summary class="src">저장된 판독 설명</summary><span class="src">${esc(storedNotes.join(" · "))}<br>이 설명은 Results 행의 기록입니다. 전체 작업의 그래프 판독 여부는 위의 별도 판독 기록과 구분해 확인하세요.</span></details>` : ""}${stage}`;
   }
   // 기간별 경계만 표시합니다. 결과값과 행 순서는 원문 추출 상태로 유지합니다.
   function periodRows(rows, columns, renderRow) {
@@ -3607,13 +3650,14 @@ ${doc.text}`;
     );
     return (
       filtHead(f, mine.length + "행", true) +
+      graphStageNote(d) +
       secs
         .map((s) => {
           const rs = mine.filter((r) =>
             String(r.section || "").startsWith(s.id + " "),
           );
           if (!rs.length && (f.cat || q)) return "";
-          return `<div class="card from-paper"><h3>${esc(s.id)} ${esc(s.title)}</h3>${figBlock(d, [...(s.figures || []), ...(s.tables || [])])}${rs.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Endpoint</th><th>대분류</th><th>Tissue</th><th>Dose</th><th>Duration</th><th>통계량·값 (n)</th><th>Response</th><th>Significance</th><th>근거</th></tr></thead><tbody>${periodRows(rs, 9, (r) => `<tr><td>${esc(r.endpoint_std || r.endpoint)}</td><td>${esc(r.endpoint_category)}</td><td>${esc(r.tissue)}</td><td class="num">${esc(r.concentration_text || [r.concentration_value, r.concentration_unit].join(" "))}</td><td class="num">${esc(r.duration_text || [r.duration_value, r.duration_unit].join(" "))}</td><td class="num">${statisticCell(r)}</td><td>${resp(r.response)}</td><td>${esc(r.significance)}</td><td title="${esc(r.source_text)}">${loc(r.source_page, r.source_line)}${r.figure_table ? `<br><span class="src">${esc(r.figure_table)}</span>` : ""}</td></tr>`)}</tbody></table></div>` : `<p class="note">${(d.meta?.failed_sections || []).includes(s.id) ? "이 소제목은 추출에 실패했습니다." : "추출된 결과가 없습니다."}</p>`}</div>`;
+          return `<div class="card from-paper"><h3>${esc(s.id)} ${esc(s.title)}</h3>${figBlock(d, [...(s.figures || []), ...(s.tables || [])])}${rs.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Endpoint</th><th>대분류</th><th>Tissue</th><th>Dose</th><th>Duration</th><th>통계량·값 (n)</th><th>Response</th><th>Significance</th><th>근거</th></tr></thead><tbody>${periodRows(rs, 9, (r) => `<tr><td>${esc(r.endpoint_std || r.endpoint)}</td><td>${esc(r.endpoint_category)}</td><td>${esc(r.tissue)}</td><td class="num">${esc(r.concentration_text || [r.concentration_value, r.concentration_unit].join(" "))}</td><td class="num">${esc(r.duration_text || [r.duration_value, r.duration_unit].join(" "))}</td><td class="num">${statisticCell(r, d)}</td><td>${resp(r.response)}</td><td>${esc(r.significance)}</td><td title="${esc(r.source_text)}">${loc(r.source_page, r.source_line)}${r.figure_table ? `<br><span class="src">${esc(r.figure_table)}</span>` : ""}</td></tr>`)}</tbody></table></div>` : `<p class="note">${(d.meta?.failed_sections || []).includes(s.id) ? "이 소제목은 추출에 실패했습니다." : "추출된 결과가 없습니다."}</p>`}</div>`;
         })
         .join("")
     );

@@ -675,7 +675,7 @@ for (const interruption of ["cancelled", "rate_limited"]) {
       "reported zero must survive model output decoding",
     );
     assert.equal(table3.verification_status, "미검증");
-    assert.equal(table3.extraction_prompt_version, "fish-openai-v6");
+    assert.equal(table3.extraction_prompt_version, "fish-openai-v6.1");
     assert.equal(
       partial.data[PAPER].meta.retry_history.length,
       1,
@@ -724,7 +724,7 @@ for (const interruption of ["cancelled", "rate_limited"]) {
       1,
     );
     const meta = complete.data[PAPER].meta;
-    assert.equal(meta.latest_prompt_version, "fish-openai-v6");
+    assert.equal(meta.latest_prompt_version, "fish-openai-v6.1");
     assert.equal(meta.retry_history.length, 2);
     assert.deepEqual(plain(meta.retry_history.map((run) => run.tasks)), [
       [TASK3, TASK4],
@@ -753,7 +753,7 @@ for (const interruption of ["cancelled", "rate_limited"]) {
     assert.equal(meta.api_calls[1].context_mode, "old-explicit-context");
     assert.equal(meta.api_calls[1].run_started_at, "2026-12-19T00:00:00Z");
     for (const call of meta.api_calls.slice(2))
-      assert.equal(call.prompt_version, "fish-openai-v6");
+      assert.equal(call.prompt_version, "fish-openai-v6.1");
     assert.deepEqual(
       plain(meta.api_calls.slice(2).map((call) => call.context_mode)),
       ["focused-pages", "focused-pages", "full-text"],
