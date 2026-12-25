@@ -68,7 +68,7 @@ function harness(workspace) {
   vm.runInContext(reviewLinksSource, context);
   vm.runInContext(
     appSource.slice(0, appSource.indexOf(marker)) +
-      "\n globalThis.__app = {S,hydrate,tables,exportCsv,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc,externalLookupCard,periodRows,reviewStudyCell,reviewLinkCard,graphStageNote,statisticCell};\n}",
+      "\n globalThis.__app = {S,hydrate,tables,exportCsv,spCols,casInfo,captureDomesticReference,photoFig,vendorCard,speciesCard,prodTable,kosisTable,ghsCard,koshaCard,tabTox,tabExp,tabSrc,externalLookupCard,periodRows,reviewStudyCell,reviewLinkCard,graphStageNote,statisticCell,figLabels};\n}",
     context,
   );
   const app = context.__app;
@@ -1503,6 +1503,22 @@ test("Results shows only cited figure-stage records without changing raw values 
   const unavailableImage = app.graphStageNote(d, row);
   assert.match(unavailableImage, /Excel Graph readings 참조/);
   assert.doesNotMatch(unavailableImage, /data-fig=/);
+});
+
+test("lowercase supplementary figure references never link to the main figure", () => {
+  const app = harness(minimalWorkspace());
+  const d = {
+    figures: [{ label: "Fig. 2" }, { label: "Fig. S2" }, { label: "Fig. 20" }],
+    tables: [{ label: "Table 2" }, { label: "Table S2" }],
+  };
+  assert.equal(
+    JSON.stringify(app.figLabels(d, "Fig. s2A; table s2")),
+    JSON.stringify(["Fig. S2", "Table S2"]),
+  );
+  assert.equal(
+    JSON.stringify(app.figLabels(d, "Fig. 2A; Fig. 20")),
+    JSON.stringify(["Fig. 2", "Fig. 20"]),
+  );
 });
 
 test("KOSIS unreviewed species mapping is distinct from missing credentials and configuration errors", () => {

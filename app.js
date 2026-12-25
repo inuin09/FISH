@@ -3008,7 +3008,7 @@ ${doc.text}`;
           String(s || "").match(/(fig(?:ure)?\.?\s*S?\d+|table\s*S?\d+)/gi) ||
           []
         ).map((m) => {
-          const n = m.match(/S?\d+/)[0];
+          const n = m.match(/S?\d+/i)[0].toUpperCase();
           const lab = /^t/i.test(m) ? "Table " + n : "Fig. " + n;
           return (
             all.find(
